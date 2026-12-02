@@ -28,7 +28,7 @@ export default function FutbolPage() {
             "El Fútbol Femenino del Club ha crecido mucho en estos últimos años, siempre con el objetivo de competir al más alto nivel y lograr un espacio de integración y crecimiento del equipo. Contamos con dos planteles organizados según el objetivo de formación: Plantel A, que compite en la categoría C de la MGC (sábados a la tarde) y el Plantel B, que compite en la categoría E (sábados a la tarde).",
           schedule: "Lunes, martes y jueves de 19:00 a 20:30",
           location: "Parque CUPRA / Polideportivo Gonzaga",
-          contact: { name: "Lucía Alvariza", phone: "095 732 333" },
+          contact: { name: "Lucía Bentancor", phone: "098 239 429" },
           image: "/images/deportes/foto-futfem.webp",
         },
         {
