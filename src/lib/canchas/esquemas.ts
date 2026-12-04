@@ -1,9 +1,9 @@
 import { z } from "zod";
-import { LISTA_DEPORTES, esFecha } from "@/lib/canchas/modelo";
+import { DURACION_MINIMA_MIN, LISTA_DEPORTES, PASO_RESERVA_MIN, aMinutos, esFecha } from "@/lib/canchas/modelo";
 
 /**
  * Validación de los formularios de canchas (cliente y Server Actions). Las
- * reglas de fondo (horario, turnos, superposición, bloqueos) las aplica la base.
+ * reglas de fondo (horario, superposición, bloqueos) las aplica la base.
  */
 
 const fecha = z.string().refine(esFecha, "Fecha inválida");
@@ -22,6 +22,13 @@ const dias = z
   .transform((d) => [...new Set(d)].sort());
 const disciplina = z.number().int().positive().nullable();
 
+/** Reservas: en pasos de 15 minutos y de al menos 30 (lo mismo que exige la base). */
+const enPasos = (v: { desde: string; hasta: string }) =>
+  aMinutos(v.desde) % PASO_RESERVA_MIN === 0 && aMinutos(v.hasta) % PASO_RESERVA_MIN === 0;
+const dura = (v: { desde: string; hasta: string }) => aMinutos(v.hasta) - aMinutos(v.desde) >= DURACION_MINIMA_MIN;
+const MENSAJE_PASOS = "Elegí horas en punto, y cuarto, y media o menos cuarto";
+const MENSAJE_DURA = `La reserva dura al menos ${DURACION_MINIMA_MIN} minutos`;
+
 export const reservaSchema = z
   .object({
     cancha: z.uuid(),
@@ -33,6 +40,8 @@ export const reservaSchema = z
     notas: texto(500),
   })
   .refine((v) => v.hasta > v.desde, { message: "El fin tiene que ser posterior al inicio", path: ["hasta"] })
+  .refine(enPasos, { message: MENSAJE_PASOS, path: ["desde"] })
+  .refine(dura, { message: MENSAJE_DURA, path: ["hasta"] })
   .refine((v) => v.disciplina !== null || !!v.motivo, { message: "Indicá la disciplina o el motivo", path: ["motivo"] });
 export type ReservaInput = z.input<typeof reservaSchema>;
 
@@ -50,6 +59,8 @@ export const serieSchema = z
     omitirConflictos: z.boolean().default(false),
   })
   .refine((v) => v.hasta > v.desde, { message: "El fin tiene que ser posterior al inicio", path: ["hasta"] })
+  .refine(enPasos, { message: MENSAJE_PASOS, path: ["desde"] })
+  .refine(dura, { message: MENSAJE_DURA, path: ["hasta"] })
   .refine((v) => v.fechaHasta >= v.fechaDesde, { message: "La fecha final es anterior a la inicial", path: ["fechaHasta"] })
   .refine((v) => v.disciplina !== null || !!v.motivo, { message: "Indicá la disciplina o el motivo", path: ["motivo"] });
 export type SerieInput = z.input<typeof serieSchema>;

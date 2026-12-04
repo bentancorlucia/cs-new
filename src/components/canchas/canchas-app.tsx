@@ -30,8 +30,10 @@ import { DialogoDetalle, DialogoReserva, type Detalle, type InicioReserva } from
 import {
   DEPORTES,
   DIAS_SEMANA,
+  DURACION_MINIMA_MIN,
   SUPERFICIES,
   TIPOS_BLOQUEO,
+  aMinutos,
   abiertaEl,
   diaSemana,
   etiquetaDia,
@@ -152,9 +154,10 @@ export function CanchasApp({
     startNav(() => router.push(url({ sede: id }), { scroll: false }));
   }
 
-  function abrirReserva(canchaId: string, i: number, dia = fecha) {
-    if (!reservaHabilitada) return;
-    setReserva({ cancha: canchaId, fecha: dia, turno: i });
+  /** Propone la reserva en el rato elegido (minutos del día); por defecto, el turno activo. */
+  function abrirReserva(canchaId: string, desde?: number, hasta?: number) {
+    if (!reservaHabilitada || !t) return;
+    setReserva({ cancha: canchaId, fecha, desde: desde ?? t.minInicio, hasta: hasta ?? t.minFin });
   }
 
   const canchaElegida = canchas.find((c) => c.id === seleccion) ?? null;
@@ -369,7 +372,7 @@ export function CanchasApp({
                       turnoTexto={t ? `${t.inicio} a ${t.fin}` : ""}
                       pasado={pasado}
                       puedeReservar={reservaHabilitada && canchaElegida.activa}
-                      onReservar={() => abrirReserva(canchaElegida.id, turno)}
+                      onReservar={(desde, hasta) => abrirReserva(canchaElegida.id, desde, hasta)}
                       onVerReserva={(r) => setDetalle({ tipo: "reserva", reserva: r, cancha: canchaElegida })}
                       onVerBloqueo={(b) => setDetalle({ tipo: "bloqueo", bloqueo: b, cancha: canchaElegida })}
                       onCerrar={() => setSeleccion(null)}
@@ -403,9 +406,10 @@ export function CanchasApp({
                     seleccion={seleccion}
                     puedeReservar={reservaHabilitada}
                     reducido={reducido}
-                    onHueco={(c, i) => {
-                      setTurno(i);
-                      abrirReserva(c, i);
+                    onHueco={(c, desde, hasta) => {
+                      const i = turnos.findIndex((x) => x.minInicio <= desde && x.minFin > desde);
+                      if (i >= 0) setTurno(i);
+                      abrirReserva(c, desde, hasta);
                     }}
                     onReserva={(r) => setDetalle({ tipo: "reserva", reserva: r, cancha: canchas.find((c) => c.id === r.cancha_id) })}
                     onBloqueo={(b) =>
@@ -453,7 +457,7 @@ export function CanchasApp({
 
       {reserva && (
         <DialogoReserva
-          key={`${reserva.cancha}-${reserva.fecha}-${reserva.turno}`}
+          key={`${reserva.cancha}-${reserva.fecha}-${reserva.desde}-${reserva.hasta}`}
           open
           onOpenChange={(o) => !o && setReserva(null)}
           inicio={reserva}
@@ -546,7 +550,8 @@ function Ficha({
   turnoTexto: string;
   pasado: boolean;
   puedeReservar: boolean;
-  onReservar: () => void;
+  /** Sin argumentos: el turno entero. Con minutos: un rato libre del turno. */
+  onReservar: (desde?: number, hasta?: number) => void;
   onVerReserva: (r: Extract<EstadoCancha, { tipo: "reservada" }>["reserva"]) => void;
   onVerBloqueo: (b: Extract<EstadoCancha, { tipo: "bloqueada" }>["bloqueo"]) => void;
   onCerrar: () => void;
@@ -631,7 +636,7 @@ function Ficha({
                     type="button"
                     whileHover={{ y: -1 }}
                     whileTap={{ scale: 0.97 }}
-                    onClick={onReservar}
+                    onClick={() => onReservar()}
                     className="mt-2 inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-bordo-800 text-sm font-medium text-white shadow-sm transition-colors hover:bg-bordo-900"
                   >
                     <CalendarPlus className="size-4" />
@@ -657,6 +662,36 @@ function Ficha({
               </button>
             )}
             {estado.tipo === "cerrado" && <div className="mt-0.5 font-heading text-slate-700">{estado.motivo || "Cerrado"}</div>}
+            {(estado.tipo === "reservada" || estado.tipo === "bloqueada") && estado.libres.length > 0 && (
+              <div className="mt-2 space-y-1.5 border-t border-black/5 pt-2">
+                <div className="text-[10px] uppercase tracking-editorial text-emerald-800">
+                  {estado.tipo === "reservada" && estado.otras > 0 ? `+${estado.otras} reserva${estado.otras === 1 ? "" : "s"} más · ` : ""}
+                  Libre en este turno
+                </div>
+                {estado.libres.map((l) => {
+                  const desde = aMinutos(l.desde);
+                  const hasta = l.hasta === "00:00" ? 24 * 60 : aMinutos(l.hasta);
+                  const reservable = puedeReservar && !pasado && hasta - desde >= DURACION_MINIMA_MIN;
+                  return reservable ? (
+                    <motion.button
+                      key={l.desde}
+                      type="button"
+                      whileHover={{ y: -1 }}
+                      whileTap={{ scale: 0.97 }}
+                      onClick={() => onReservar(desde, hasta)}
+                      className="inline-flex h-9 w-full items-center justify-center gap-2 rounded-lg border border-emerald-300 bg-emerald-50 text-sm font-medium text-emerald-800 transition-colors hover:border-emerald-500 hover:bg-emerald-100"
+                    >
+                      <CalendarPlus className="size-4" />
+                      Reservar {l.desde}–{l.hasta}
+                    </motion.button>
+                  ) : (
+                    <div key={l.desde} className="text-xs text-emerald-800">
+                      {l.desde}–{l.hasta}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </motion.div>
         </AnimatePresence>
       </div>

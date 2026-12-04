@@ -7,63 +7,90 @@ import {
   DIAS_SEMANA,
   TIPOS_BLOQUEO,
   abiertaEl,
+  aHora,
   aMinutos,
   diaSemana,
-  estadoEn,
+  duracionTexto,
   etiquetaDia,
   horaLocal,
+  instante,
+  minutosDelDia,
   quienReserva,
-  rangoTurno,
   sumarDias,
   yaPaso,
   type Agenda,
   type BloqueoAgenda,
   type Cancha,
-  type EstadoCancha,
   type ReservaAgenda,
   type Sede,
   type Turno,
 } from "@/lib/canchas/modelo";
 
 // ------------------------------------------------------------
-// Tramos de una fila: turnos seguidos con el mismo estado se juntan
+// Tramos de una fila, en minutos del día. Las reservas y los bloqueos van
+// a su hora exacta (19:15, 20:30…); lo libre se parte en los turnos de la
+// sede para que cada rato se pueda tocar y reservar.
 // ------------------------------------------------------------
 
-type Tramo =
-  | { tipo: "libre"; desde: number; span: 1; pasado: boolean }
-  | { tipo: "reservada"; desde: number; span: number; reserva: ReservaAgenda }
-  | { tipo: "bloqueada"; desde: number; span: number; bloqueo: BloqueoAgenda }
-  | { tipo: "cerrado"; desde: number; span: number; motivo: string };
-
-function claveEstado(e: EstadoCancha): string {
-  if (e.tipo === "reservada") return `r:${e.reserva.id}`;
-  if (e.tipo === "bloqueada") return `b:${e.bloqueo.bloqueo_id}:${e.bloqueo.inicio}`;
-  if (e.tipo === "cerrado") return `c:${e.motivo}`;
-  return "libre";
-}
+type Tramo = { desde: number; hasta: number } & (
+  | { tipo: "libre"; pasado: boolean }
+  | { tipo: "reservada"; reserva: ReservaAgenda }
+  | { tipo: "bloqueada"; bloqueo: BloqueoAgenda }
+  | { tipo: "cerrado"; motivo: string }
+);
 
 export function tramosDelDia(sede: Sede, cancha: Cancha, fecha: string, turnos: Turno[], agenda: Agenda, ahora: string): Tramo[] {
-  const tramos: Tramo[] = [];
-  let anterior = "";
-  turnos.forEach((t, i) => {
-    const rango = rangoTurno(fecha, t);
-    const e = estadoEn(sede, cancha, fecha, rango, agenda);
-    const clave = claveEstado(e);
-    const ultimo = tramos[tramos.length - 1];
-    if (e.tipo !== "libre" && ultimo && clave === anterior && ultimo.tipo !== "libre") {
-      ultimo.span += 1;
-    } else if (e.tipo === "libre") {
-      tramos.push({ tipo: "libre", desde: i, span: 1, pasado: yaPaso(rango.fin, ahora) });
-    } else if (e.tipo === "reservada") {
-      tramos.push({ tipo: "reservada", desde: i, span: 1, reserva: e.reserva });
-    } else if (e.tipo === "bloqueada") {
-      tramos.push({ tipo: "bloqueada", desde: i, span: 1, bloqueo: e.bloqueo });
-    } else {
-      tramos.push({ tipo: "cerrado", desde: i, span: 1, motivo: e.motivo });
-    }
-    anterior = clave;
+  const apertura = turnos[0]?.minInicio ?? 0;
+  const cierre = turnos[turnos.length - 1]?.minFin ?? 0;
+  if (cierre <= apertura) return [];
+  if (!sede.activa) return [{ tipo: "cerrado", desde: apertura, hasta: cierre, motivo: "Sede no habilitada" }];
+  if (!abiertaEl(sede, fecha)) return [{ tipo: "cerrado", desde: apertura, hasta: cierre, motivo: "Cerrado ese día" }];
+  if (!cancha.activa) return [{ tipo: "cerrado", desde: apertura, hasta: cierre, motivo: "Cancha no habilitada" }];
+
+  const recortar = (iso: { inicio: string; fin: string }) => ({
+    desde: Math.max(apertura, minutosDelDia(fecha, iso.inicio)),
+    hasta: Math.min(cierre, minutosDelDia(fecha, iso.fin)),
   });
+  const ocupados: Tramo[] = [
+    ...agenda.reservas
+      .filter((r) => r.cancha_id === cancha.id)
+      .map((r) => ({ tipo: "reservada" as const, reserva: r, ...recortar(r) })),
+    ...agenda.bloqueos
+      .filter((b) => b.cancha_id === null || b.cancha_id === cancha.id)
+      .map((b) => ({ tipo: "bloqueada" as const, bloqueo: b, ...recortar(b) })),
+  ]
+    .filter((t) => t.hasta > t.desde)
+    // A igual inicio, la reserva antes que el bloqueo.
+    .sort((a, b) => a.desde - b.desde || (a.tipo === "reservada" ? -1 : 1));
+
+  const tramos: Tramo[] = [];
+  const bordes = turnos.map((t) => t.minFin);
+  function libre(desde: number, hasta: number) {
+    let a = desde;
+    while (a < hasta) {
+      const b = Math.min(hasta, bordes.find((m) => m > a) ?? hasta);
+      tramos.push({ tipo: "libre", desde: a, hasta: b, pasado: yaPaso(instante(fecha, aHora(b)), ahora) });
+      a = b;
+    }
+  }
+  let cursor = apertura;
+  for (const o of ocupados) {
+    if (o.hasta <= cursor) continue;
+    if (o.desde > cursor) libre(cursor, o.desde);
+    tramos.push({ ...o, desde: Math.max(o.desde, cursor) });
+    cursor = o.hasta;
+  }
+  libre(cursor, cierre);
   return tramos;
+}
+
+/** left/width en % de un tramo dentro del horario. */
+function posicion(t: { desde: number; hasta: number }, apertura: number, cierre: number) {
+  const total = cierre - apertura || 1;
+  return {
+    left: `calc(${((t.desde - apertura) / total) * 100}% + 2px)`,
+    width: `calc(${((t.hasta - t.desde) / total) * 100}% - 4px)`,
+  };
 }
 
 // ------------------------------------------------------------
@@ -98,12 +125,14 @@ export function LineaTiempo({
   seleccion: string | null;
   puedeReservar: boolean;
   reducido: boolean;
-  onHueco: (canchaId: string, turno: number) => void;
+  /** Un rato libre: minutos del día. */
+  onHueco: (canchaId: string, desde: number, hasta: number) => void;
   onReserva: (r: ReservaAgenda) => void;
   onBloqueo: (b: BloqueoAgenda) => void;
   onCancha: (canchaId: string) => void;
 }) {
-  const columnas = `3.25rem repeat(${turnos.length}, minmax(0, 1fr))`;
+  const columnas = "3.25rem minmax(0, 1fr)";
+  const activo = turnos[turnoActivo];
   const apertura = turnos[0]?.minInicio ?? 0;
   const cierre = turnos[turnos.length - 1]?.minFin ?? 1;
   const minAhora = aMinutos(horaLocal(ahora));
@@ -123,18 +152,21 @@ export function LineaTiempo({
       {/* Horas */}
       <div className="grid items-end gap-1.5" style={{ gridTemplateColumns: columnas }}>
         <span />
-        {turnos.map((t, i) => (
-          <span
-            key={t.inicio}
-            className={cn(
-              "px-1 font-heading text-[11px] tabular-nums transition-colors",
-              i === turnoActivo ? "text-bordo-800" : "text-muted-foreground"
-            )}
-          >
-            {t.inicio}
-            {i === turnos.length - 1 && <span className="float-right opacity-60">{t.fin}</span>}
-          </span>
-        ))}
+        <div className="relative h-4">
+          {turnos.map((t, i) => (
+            <span
+              key={t.inicio}
+              className={cn(
+                "absolute bottom-0 px-1 font-heading text-[11px] tabular-nums transition-colors",
+                i === turnoActivo ? "text-bordo-800" : "text-muted-foreground"
+              )}
+              style={posicion({ desde: t.minInicio, hasta: t.minFin }, apertura, cierre)}
+            >
+              {t.inicio}
+              {i === turnos.length - 1 && <span className="float-right opacity-60">{t.fin}</span>}
+            </span>
+          ))}
+        </div>
       </div>
 
       <div className="relative space-y-1.5">
@@ -160,22 +192,33 @@ export function LineaTiempo({
               >
                 {c.codigo}
               </button>
-              <AnimatePresence mode="popLayout" initial={false}>
-                {tramos.map((t) => (
-                  <BloqueTramo
-                    key={`${fecha}-${t.desde}-${t.tipo}-${t.tipo === "reservada" ? t.reserva.id : t.tipo === "bloqueada" ? t.bloqueo.bloqueo_id : ""}`}
-                    tramo={t}
-                    cancha={c}
-                    turnos={turnos}
-                    activo={turnoActivo >= t.desde && turnoActivo < t.desde + t.span}
-                    puedeReservar={puedeReservar}
-                    reducido={reducido}
-                    onHueco={() => onHueco(c.id, t.desde)}
-                    onReserva={onReserva}
-                    onBloqueo={onBloqueo}
+              <div className="relative h-11">
+                {/* Divisiones de los turnos */}
+                {turnos.slice(1).map((t) => (
+                  <span
+                    key={t.inicio}
+                    aria-hidden
+                    className="absolute inset-y-1 w-px bg-linea/70"
+                    style={{ left: `${((t.minInicio - apertura) / (cierre - apertura || 1)) * 100}%` }}
                   />
                 ))}
-              </AnimatePresence>
+                <AnimatePresence mode="popLayout" initial={false}>
+                  {tramos.map((t) => (
+                    <BloqueTramo
+                      key={`${fecha}-${t.desde}-${t.tipo}-${t.tipo === "reservada" ? t.reserva.id : t.tipo === "bloqueada" ? t.bloqueo.bloqueo_id : ""}`}
+                      tramo={t}
+                      cancha={c}
+                      posicion={posicion(t, apertura, cierre)}
+                      activo={!!activo && t.desde < activo.minFin && t.hasta > activo.minInicio}
+                      puedeReservar={puedeReservar}
+                      reducido={reducido}
+                      onHueco={() => onHueco(c.id, t.desde, t.hasta)}
+                      onReserva={onReserva}
+                      onBloqueo={onBloqueo}
+                    />
+                  ))}
+                </AnimatePresence>
+              </div>
             </motion.div>
           );
         })}
@@ -201,7 +244,7 @@ export function LineaTiempo({
 function BloqueTramo({
   tramo,
   cancha,
-  turnos,
+  posicion,
   activo,
   puedeReservar,
   reducido,
@@ -211,7 +254,7 @@ function BloqueTramo({
 }: {
   tramo: Tramo;
   cancha: Cancha;
-  turnos: Turno[];
+  posicion: { left: string; width: string };
   activo: boolean;
   puedeReservar: boolean;
   reducido: boolean;
@@ -219,15 +262,16 @@ function BloqueTramo({
   onReserva: (r: ReservaAgenda) => void;
   onBloqueo: (b: BloqueoAgenda) => void;
 }) {
-  const desde = turnos[tramo.desde]?.inicio;
-  const hasta = turnos[tramo.desde + tramo.span - 1]?.fin;
+  const desde = aHora(tramo.desde);
+  const hasta = aHora(tramo.hasta);
+  const corto = tramo.hasta - tramo.desde < 45;
   const comunes = {
     layout: !reducido,
     initial: reducido ? false : { opacity: 0, scale: 0.92 },
     animate: { opacity: 1, scale: 1 },
     exit: reducido ? undefined : { opacity: 0, scale: 0.92 },
     transition: { type: "spring" as const, stiffness: 380, damping: 30 },
-    style: { gridColumn: `span ${tramo.span}` },
+    style: { position: "absolute" as const, top: 0, bottom: 0, ...posicion },
   };
   const anillo = activo ? "ring-2 ring-offset-1 ring-dorado-300" : "";
 
@@ -242,8 +286,9 @@ function BloqueTramo({
         whileHover={habil && !reducido ? { y: -2 } : undefined}
         whileTap={habil && !reducido ? { scale: 0.96 } : undefined}
         aria-label={`${cancha.codigo} libre de ${desde} a ${hasta}${habil ? ": reservar" : ""}`}
+        title={`Libre ${desde}–${hasta}`}
         className={cn(
-          "group flex h-11 min-w-0 items-center justify-center gap-1 rounded-lg border border-dashed text-xs transition-colors",
+          "group flex min-w-0 overflow-hidden items-center justify-center gap-1 rounded-lg border border-dashed text-xs transition-colors",
           habil
             ? "border-emerald-300 bg-emerald-50/70 text-emerald-700 hover:border-emerald-500 hover:bg-emerald-100"
             : "cursor-default border-linea bg-superficie/50 text-muted-foreground/70",
@@ -253,10 +298,10 @@ function BloqueTramo({
         {habil ? (
           <>
             <Plus className="size-3.5 transition-transform group-hover:rotate-90" />
-            <span className="hidden sm:inline">Libre</span>
+            {!corto && <span className="hidden sm:inline">Libre</span>}
           </>
         ) : (
-          <span>{tramo.pasado ? "Pasó" : "Libre"}</span>
+          <span className="truncate">{corto ? "" : tramo.pasado ? "Pasó" : "Libre"}</span>
         )}
       </motion.button>
     );
@@ -272,8 +317,9 @@ function BloqueTramo({
         whileHover={reducido ? undefined : { y: -2 }}
         whileTap={reducido ? undefined : { scale: 0.97 }}
         aria-label={`${cancha.codigo} reservada por ${quienReserva(r)} de ${horaLocal(r.inicio)} a ${horaLocal(r.fin)}`}
+        title={`${quienReserva(r)} · ${horaLocal(r.inicio)}–${horaLocal(r.fin)}`}
         className={cn(
-          "flex h-11 min-w-0 flex-col items-start justify-center rounded-lg bg-bordo-800 px-2 text-left text-white shadow-sm transition-shadow hover:shadow-bordo-glow",
+          "flex min-w-0 overflow-hidden flex-col items-start justify-center rounded-lg bg-bordo-800 px-2 text-left text-white shadow-sm transition-shadow hover:shadow-bordo-glow",
           anillo
         )}
       >
@@ -281,7 +327,7 @@ function BloqueTramo({
           {r.serie_id && <Repeat className="size-3 shrink-0 opacity-70" aria-label="Serie" />}
           <span className="truncate">{quienReserva(r)}</span>
         </span>
-        <span className="text-[10px] tabular-nums opacity-70">
+        <span className="w-full truncate text-[10px] tabular-nums opacity-70">
           {horaLocal(r.inicio)}–{horaLocal(r.fin)}
         </span>
       </motion.button>
@@ -295,9 +341,10 @@ function BloqueTramo({
         {...comunes}
         type="button"
         onClick={() => onBloqueo(b)}
-        aria-label={`${cancha.codigo} bloqueada: ${b.motivo}`}
+        aria-label={`${cancha.codigo} bloqueada de ${horaLocal(b.inicio)} a ${horaLocal(b.fin)}: ${b.motivo}`}
+        title={`${b.motivo} · ${horaLocal(b.inicio)}–${horaLocal(b.fin)}`}
         className={cn(
-          "flex h-11 min-w-0 flex-col items-start justify-center rounded-lg border border-slate-300 bg-[repeating-linear-gradient(135deg,#e2e8f0_0_6px,#cbd5e1_6px_12px)] px-2 text-left text-slate-700",
+          "flex min-w-0 overflow-hidden flex-col items-start justify-center rounded-lg border border-slate-300 bg-[repeating-linear-gradient(135deg,#e2e8f0_0_6px,#cbd5e1_6px_12px)] px-2 text-left text-slate-700",
           anillo
         )}
       >
@@ -313,7 +360,7 @@ function BloqueTramo({
   return (
     <motion.div
       {...comunes}
-      className="flex h-11 min-w-0 items-center justify-center rounded-lg bg-slate-200/70 text-xs text-slate-600"
+      className="flex min-w-0 items-center justify-center overflow-hidden rounded-lg bg-slate-200/70 text-xs text-slate-600"
     >
       {tramo.motivo || "Cerrado"}
     </motion.div>
@@ -391,7 +438,8 @@ export function VistaSemana({
           {dias.map((d) => {
             const abierto = abiertaEl(sede, d);
             const tramos = abierto ? tramosDelDia(sede, c, d, turnos, agenda, ahora) : [];
-            const ocupados = tramos.filter((t) => t.tipo !== "libre").reduce((n, t) => n + t.span, 0);
+            const ocupados = tramos.filter((t) => t.tipo !== "libre").reduce((n, t) => n + t.hasta - t.desde, 0);
+            const total = tramos.reduce((n, t) => n + t.hasta - t.desde, 0);
             return (
               <motion.button
                 key={d}
@@ -400,7 +448,7 @@ export function VistaSemana({
                 onClick={() => onElegir(d, c.id)}
                 whileHover={reducido ? undefined : { y: -2 }}
                 whileTap={reducido ? undefined : { scale: 0.95 }}
-                aria-label={`${c.codigo}, ${etiquetaDia(d)}: ${abierto ? `${ocupados} de ${turnos.length} turnos ocupados` : "cerrado"}`}
+                aria-label={`${c.codigo}, ${etiquetaDia(d)}: ${abierto ? `${ocupados ? duracionTexto(ocupados) : "nada"} ocupado de ${duracionTexto(total)}` : "cerrado"}`}
                 className={cn(
                   "flex h-12 min-w-0 flex-col justify-center gap-0.5 rounded-md border p-1 transition-colors",
                   abierto ? "border-linea bg-white hover:border-bordo-200" : "border-transparent bg-[repeating-linear-gradient(135deg,#f5f2ed_0_5px,#ece7df_5px_10px)]",
@@ -412,7 +460,7 @@ export function VistaSemana({
                     <motion.span
                       key={t.desde}
                       className={cn("block w-full rounded-[2px]", COLOR_SEG[t.tipo])}
-                      style={{ flex: `${t.span} 1 0` }}
+                      style={{ flex: `${t.hasta - t.desde} 1 0` }}
                       initial={false}
                       animate={{ opacity: t.tipo === "libre" && t.pasado ? 0.4 : 1 }}
                     />
@@ -429,7 +477,9 @@ export function VistaSemana({
         <Leyenda color={COLOR_SEG.libre} texto="Libre" />
         <Leyenda color={COLOR_SEG.reservada} texto="Reservada" />
         <Leyenda color={COLOR_SEG.bloqueada} texto="Colegio / bloqueada" />
-        <span>Un segmento por turno, de arriba ({turnos[0]?.inicio}) hacia abajo.</span>
+        <span>
+          El día de arriba ({turnos[0]?.inicio}) hacia abajo ({turnos[turnos.length - 1]?.fin}), proporcional a la hora.
+        </span>
       </div>
     </div>
   );

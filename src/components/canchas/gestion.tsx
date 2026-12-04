@@ -41,6 +41,8 @@ import {
   leerPlano,
   nombreEquipamiento,
   turnosDeSede,
+  aHora,
+  horasCada,
   type Cancha,
   type EstadoCancha,
   type Sede,
@@ -296,6 +298,7 @@ function FormSede({ sede, canchas }: { sede: Sede | null; canchas: Cancha[] }) {
           </div>
           <div className="rounded-xl bg-superficie/70 px-3 py-2 text-xs text-muted-foreground">
             Turnos: {turnos.length ? turnos.map((t) => t.inicio).join(" · ") : "el horario no se divide en turnos enteros"}
+            {turnos.length > 0 && ". Los turnos ordenan la vista; las reservas pueden ser a cualquier hora en pasos de 15 minutos."}
           </div>
           <div className="grid grid-cols-2 gap-2">
             <Campo etiqueta="Orden">
@@ -830,7 +833,8 @@ function DialogoBloqueo({
   const [sinFin, setSinFin] = useState(true);
   const [confirmar, setConfirmar] = useState(false);
   const [pideConfirmar, setPideConfirmar] = useState(false);
-  const horas = [...new Set(turnos.flatMap((t) => [t.inicio, t.fin]))];
+  // Cada 15 minutos, como las reservas (el Colegio puede alquilar 19:30–21:00).
+  const horas = horasCada(turnos[0]?.minInicio ?? 0, turnos[turnos.length - 1]?.minFin ?? 0).map(aHora);
 
   async function ejecutar() {
     const r =

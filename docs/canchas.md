@@ -21,11 +21,15 @@ Todo se configura por sede:
 |---|---|---|
 | `hora_apertura` | 19:00 | |
 | `hora_cierre` | 22:00 | puede ser `24:00` |
-| `duracion_turno_min` | 60 | el horario tiene que ser múltiplo exacto del turno |
+| `duracion_turno_min` | 60 | el horario tiene que ser múltiplo exacto del turno; solo ordena la vista |
 | `dias_habiles` | `{1,2,3,4,5}` | ISO: 1 = lunes … 7 = domingo |
 
-Turnos del Gonzaga: 19:00, 20:00 y 21:00. Una reserva puede ocupar uno o varios turnos
-seguidos, pero siempre alineada a los turnos (no hay 19:30–20:30).
+Turnos del Gonzaga: 19:00, 20:00 y 21:00. Los turnos son la grilla de la vista (selector del
+plano, columnas de la línea de tiempo); las reservas pueden empezar y terminar a cualquier hora
+en pasos de **15 minutos** (19:15–20:30, 20:30–21:30…) dentro del horario, y duran **al menos
+30 minutos** (migración `20261205000000_canchas_horas_libres`). Si un turno queda ocupado en
+parte, el plano lo dice ("Libre hasta 20:30", "Libre desde 21:30", "Libre a ratos") y la ficha
+ofrece reservar el rato libre.
 
 Los días fuera de `dias_habiles` se muestran **Cerrado** y no se pueden reservar.
 Toda la hora es la de Montevideo (`America/Montevideo`, UTC−3 fijo; ver `src/lib/timezone.ts`).
@@ -106,7 +110,7 @@ coordenadas, desde *Gestión → Sede* (editor JSON con vista previa).
    WHERE (estado = 'confirmada')` (extensión `btree_gist`). Dos reservas confirmadas de la misma
    cancha no se pisan, aunque lleguen a la vez.
 2. **Horario y días**: un trigger `BEFORE INSERT` en `reservas` rechaza lo que cae fuera de
-   `dias_habiles`, fuera de apertura–cierre, desalineado con los turnos, en una cancha o sede
+   `dias_habiles`, fuera de apertura–cierre, fuera de los pasos de 15 minutos o de menos de 30, en una cancha o sede
    inactiva, o sobre un bloqueo (puntual o recurrente, de la cancha o de toda la sede).
 3. **Bloqueos vs. reservas**: crear un bloqueo sobre reservas confirmadas futuras falla con la
    lista de conflictos, salvo que se pida explícitamente cancelarlas (quedan canceladas con el
@@ -176,11 +180,12 @@ Menú del panel: sección **Canchas** → *Reservas* (todos) y *Gestión* (secre
   - `prefers-reduced-motion`: plano 2D directo, sin inclinación ni animaciones.
   - Entra en 380 px sin scroll horizontal (el plano escala con el ancho).
 - **Línea de tiempo del día**: una fila por cancha de apertura a cierre, bloques de reservas
-  y bloqueos; tocar un hueco libre abre "Reservar"; tocar una reserva muestra el detalle y,
+  y bloqueos a su hora exacta (ancho proporcional a los minutos); lo libre se parte en los
+  turnos; tocar un hueco libre abre "Reservar"; tocar una reserva muestra el detalle y,
   si se puede, "Cancelar" (esta fecha o la serie desde esta fecha).
-- **Semana**: grilla cancha × día (lunes a domingo) con un segmento por turno; tocar una
+- **Semana**: grilla cancha × día (lunes a domingo) con segmentos proporcionales a la hora; tocar una
   celda abre ese día con esa cancha elegida.
-- **Reservar**: cancha, día, desde/hasta (turnos), disciplina (el representante solo ve las
+- **Reservar**: cancha, día, desde/hasta (cada 15 minutos, con la duración al lado), disciplina (el representante solo ve las
   suyas; secretaría puede dejar "sin disciplina" con motivo), motivo, notas y "Repetir cada
   semana" (días, hasta fecha) con vista previa de fechas y conflictos.
 - **Realtime**: la pantalla escucha `postgres_changes` del schema `canchas` (reservas,

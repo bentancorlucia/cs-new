@@ -11,12 +11,16 @@ import { Boton, Campo, claseControl } from "@/components/compras/ui";
 import { cn } from "@/lib/utils";
 import {
   DIAS_SEMANA,
+  DURACION_MINIMA_MIN,
   SUPERFICIES,
   TIPOS_BLOQUEO,
+  aHora,
   diaSemana,
+  duracionTexto,
   etiquetaDia,
   fechaLocal,
   horaLocal,
+  horasCada,
   quienReserva,
   sumarDias,
   type BloqueoAgenda,
@@ -165,7 +169,9 @@ export function DialogoForm({
 export interface InicioReserva {
   cancha: string;
   fecha: string;
-  turno: number;
+  /** Minutos del día: de dónde a dónde arranca propuesta la reserva. */
+  desde: number;
+  hasta: number;
 }
 
 const ESTILO_FECHA: Record<FechaSerie["estado"], string> = {
@@ -200,8 +206,11 @@ export function DialogoReserva({
 }) {
   const [cancha, setCancha] = useState(inicio.cancha);
   const [fecha, setFecha] = useState(inicio.fecha);
-  const [desde, setDesde] = useState(inicio.turno);
-  const [hasta, setHasta] = useState(inicio.turno);
+  const apertura = turnos[0]?.minInicio ?? 0;
+  const cierre = turnos[turnos.length - 1]?.minFin ?? 0;
+  const opciones = useMemo(() => horasCada(apertura, cierre), [apertura, cierre]);
+  const [desde, setDesde] = useState(inicio.desde);
+  const [hasta, setHasta] = useState(Math.max(inicio.hasta, inicio.desde + DURACION_MINIMA_MIN));
   const unica = disciplinas.length === 1 && !sinDisciplina;
   const [disciplina, setDisciplina] = useState<string>(unica ? String(disciplinas[0].id) : "");
   const [motivo, setMotivo] = useState("");
@@ -216,8 +225,8 @@ export function DialogoReserva({
     cargando: false,
   });
 
-  const horaDesde = turnos[desde]?.inicio ?? "";
-  const horaHasta = turnos[Math.max(hasta, desde)]?.fin ?? "";
+  const horaDesde = aHora(desde);
+  const horaHasta = aHora(hasta);
   const datosSerie = useMemo(
     () => ({ cancha, dias, desde: horaDesde, hasta: horaHasta, fechaDesde: fecha, fechaHasta }),
     [cancha, dias, horaDesde, horaHasta, fecha, fechaHasta]
@@ -306,26 +315,30 @@ export function DialogoReserva({
             value={desde}
             onChange={(e) => {
               const v = Number(e.target.value);
+              // Mantiene la duración elegida mientras entre en el horario.
+              const fin = Math.min(cierre, v + Math.max(hasta - desde, DURACION_MINIMA_MIN));
               setDesde(v);
-              if (hasta < v) setHasta(v);
+              setHasta(Math.max(fin, v + DURACION_MINIMA_MIN));
             }}
           >
-            {turnos.map((t, i) => (
-              <option key={t.inicio} value={i}>
-                {t.inicio}
-              </option>
-            ))}
+            {opciones
+              .filter((m) => m + DURACION_MINIMA_MIN <= cierre)
+              .map((m) => (
+                <option key={m} value={m}>
+                  {aHora(m)}
+                </option>
+              ))}
           </select>
         </Campo>
         <Campo etiqueta="A">
-          <select className={claseControl} value={Math.max(hasta, desde)} onChange={(e) => setHasta(Number(e.target.value))}>
-            {turnos.map((t, i) =>
-              i < desde ? null : (
-                <option key={t.fin} value={i}>
-                  {t.fin}
+          <select className={claseControl} value={hasta} onChange={(e) => setHasta(Number(e.target.value))}>
+            {opciones
+              .filter((m) => m >= desde + DURACION_MINIMA_MIN)
+              .map((m) => (
+                <option key={m} value={m}>
+                  {aHora(m)} · {duracionTexto(m - desde)}
                 </option>
-              )
-            )}
+              ))}
           </select>
         </Campo>
       </div>

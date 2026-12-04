@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { cn } from "@/lib/utils";
 import {
@@ -23,14 +23,88 @@ import {
  * en hojas (sombras, pastillas, capas de color).
  */
 
-const INCLINACION = { rotateX: 56, rotateZ: -38, scale: 0.84, y: "3%" };
-const PLANO_2D = { rotateX: 0, rotateZ: 0, scale: 0.97, y: "0%" };
-/** Grosor de la losa (px del plano). */
-const GROSOR = 9;
-const ALTURA = { base: 0, hover: 10, elegida: 20 };
+/** Cámara del 3D. La perspectiva va en proporción al ancho (cqw) para que el
+ * encuadre sea el mismo en un teléfono y en un monitor. */
+const VISTA = { rotateX: 54, rotateZ: -36, perspectiva: 2.6, origenY: 0.3, piso: 0.94, margen: 0.035 };
+/** Lo más alto (aros + losa elegida) y lo más bajo (canto del piso), en unidades del plano. */
+const Z_TOPE = 50;
+const Z_PISO = -5;
+/** Grosor de la losa y alturas, en unidades del plano (se pasan a px con el ancho real). */
+const GROSOR = 6.5;
+const ALTURA = { base: 0, hover: 7, elegida: 14 };
+const CANTO_PISO = 4;
 
 const resorte = { type: "spring" as const, stiffness: 260, damping: 26 };
 const sinAnimar = { duration: 0 };
+
+/**
+ * Escala y desplazamiento del piso inclinado para que entre entero (con las
+ * esquinas cercanas agrandadas por la perspectiva y los aros arriba), y la
+ * proporción del recuadro que lo aprovecha a lo ancho. Puro: depende solo
+ * del tamaño del plano.
+ */
+function encuadre(w: number, h: number) {
+  const { rotateX, rotateZ, perspectiva: P, origenY, piso: F, margen: m } = VISTA;
+  const rad = (d: number) => (d * Math.PI) / 180;
+  const [cz, sz, cx, sx] = [Math.cos(rad(rotateZ)), Math.sin(rad(rotateZ)), Math.cos(rad(rotateX)), Math.sin(rad(rotateX))];
+  const fw = F;
+  const fh = (F * h) / w;
+  const un = F / w;
+
+  // Caja proyectada (en anchos de recuadro) del piso con su volumen.
+  function caja(A: number, s: number, tx: number, ty: number) {
+    let [x0, x1, y0, y1] = [Infinity, -Infinity, Infinity, -Infinity];
+    for (const ex of [-1, 1])
+      for (const ey of [-1, 1])
+        for (const zz of [Z_PISO, Z_TOPE]) {
+          const x = (ex * fw) / 2;
+          const y = (ey * fh) / 2;
+          const z = zz * un * s;
+          const rx = x * cz - y * sz;
+          const ry = x * sz + y * cz;
+          const py = ry * cx - z * sx;
+          const pz = ry * sx + z * cx;
+          const f = P / (P - pz);
+          const X = 0.5 + (tx + s * rx) * f;
+          const oy = A * origenY;
+          const Y = oy + (A / 2 + ty + s * py - oy) * f;
+          [x0, x1, y0, y1] = [Math.min(x0, X), Math.max(x1, X), Math.min(y0, Y), Math.max(y1, Y)];
+        }
+    return { x0, x1, y0, y1 };
+  }
+
+  function ajustar(A: number) {
+    let [lo, hi, tx, ty] = [0.2, 1.6, 0, 0];
+    for (let i = 0; i < 26; i++) {
+      const s = (lo + hi) / 2;
+      [tx, ty] = [0, 0];
+      for (let k = 0; k < 4; k++) {
+        const c = caja(A, s, tx, ty);
+        tx += 0.5 - (c.x0 + c.x1) / 2;
+        ty += A / 2 - (c.y0 + c.y1) / 2;
+      }
+      const c = caja(A, s, tx, ty);
+      if (c.x0 >= m && c.x1 <= 1 - m && c.y0 >= m && c.y1 <= A - m) lo = s;
+      else hi = s;
+    }
+    return { s: lo, tx, ty, ancho: caja(A, lo, tx, ty) };
+  }
+
+  // El recuadro más bajo en el que el 3D ya llena el ancho (y que entra el 2D).
+  let A = Math.max((h / w) * 1.05, fh * 0.97 + 2 * m);
+  let r = ajustar(A);
+  while (r.ancho.x1 - r.ancho.x0 < 1 - 2 * m - 0.004 && A < (h / w) * 1.8) {
+    A += 0.01;
+    r = ajustar(A);
+  }
+  return {
+    aspecto: 1 / A,
+    escala: r.s,
+    inclinado: { rotateX, rotateZ, scale: r.s, x: `${(r.tx / fw) * 100}%`, y: `${(r.ty / fh) * 100}%` },
+  };
+}
+
+const PLANO_2D = { rotateX: 0, rotateZ: 0, scale: 0.97, x: "0%", y: "0%" };
 
 export interface PlanoProps {
   plano: Plano;
@@ -61,6 +135,21 @@ export function PlanoSede({
 }: PlanoProps) {
   const { w, h } = tamanoPlano(plano);
   const tresD = modo3d && !reducido;
+  const camara = useMemo(() => encuadre(w, h), [w, h]);
+  const marco = useRef<HTMLDivElement>(null);
+  const [ancho, setAncho] = useState(0);
+  useLayoutEffect(() => {
+    const nodo = marco.current;
+    if (!nodo) return;
+    setAncho(nodo.clientWidth);
+    const ro = new ResizeObserver(([e]) => setAncho(e.contentRect.width));
+    ro.observe(nodo);
+    return () => ro.disconnect();
+  }, []);
+  /** px por unidad del plano, en el plano del piso (antes de su scale). */
+  const up = ((ancho || 900) * VISTA.piso) / w;
+  /** Lo mismo para alturas en z: el scale del piso no las achica, así que van ya escaladas. */
+  const u = up * camara.escala;
   const transicion = reducido ? sinAnimar : { duration: 0.8, ease: [0.16, 1, 0.3, 1] as const };
   const [hover, setHover] = useState<string | null>(null);
   const botones = useRef(new Map<string, HTMLButtonElement>());
@@ -87,16 +176,20 @@ export function PlanoSede({
 
   return (
     <div
+      ref={marco}
       className={cn(
         "relative w-full select-none overflow-hidden rounded-2xl border border-linea bg-[radial-gradient(ellipse_at_50%_35%,#fffdf9_0%,#f3eee6_70%,#ebe4d9_100%)] [container-type:inline-size]",
         className
       )}
-      style={{ aspectRatio: `${w} / ${Math.round(h * 1.12)}` }}
+      style={{ aspectRatio: camara.aspecto }}
       onKeyDown={teclado}
       role="group"
       aria-label={`Plano de canchas, turno de las ${hora}`}
     >
-      <div className="absolute inset-0 flex items-center justify-center" style={{ perspective: "1600px", perspectiveOrigin: "50% 20%" }}>
+      <div
+        className="absolute inset-0 flex items-center justify-center"
+        style={{ perspective: `${VISTA.perspectiva * 100}cqw`, perspectiveOrigin: `50% ${VISTA.origenY * 100}%` }}
+      >
         <motion.div
           className="relative w-[94%] rounded-[1.4%] bg-[#e6dfd3] shadow-[0_30px_60px_-30px_rgba(26,26,26,0.35)]"
           style={{
@@ -107,11 +200,36 @@ export function PlanoSede({
             backgroundSize: "5% 9.4%",
           }}
           initial={false}
-          animate={tresD ? INCLINACION : PLANO_2D}
+          animate={tresD ? camara.inclinado : PLANO_2D}
           transition={transicion}
         >
+          {/* Canto del piso (maqueta): frente y lado izquierdo. */}
+          {tresD && (
+            <>
+              <span
+                aria-hidden
+                className="pointer-events-none absolute left-0 top-full block w-full"
+                style={{
+                  height: CANTO_PISO * u,
+                  background: "linear-gradient(#d3c9b9, #c4b9a7)",
+                  transformOrigin: "top",
+                  transform: "rotateX(-90deg)",
+                }}
+              />
+              <span
+                aria-hidden
+                className="pointer-events-none absolute right-full top-0 block h-full"
+                style={{
+                  width: CANTO_PISO * u,
+                  background: "linear-gradient(90deg, #b9ad9a, #cbc0ae)",
+                  transformOrigin: "right",
+                  transform: "rotateY(-90deg)",
+                }}
+              />
+            </>
+          )}
           {plano.elementos.map((el, i) => {
-            if (el.tipo === "zona") return <Zona key={`z${i}`} el={el} w={w} h={h} tresD={tresD} transicion={transicion} />;
+            if (el.tipo === "zona") return <Zona key={`z${i}`} el={el} w={w} h={h} u={u} tresD={tresD} transicion={transicion} />;
             if (el.tipo === "etiqueta") return <Etiqueta key={`e${i}`} el={el} w={w} h={h} />;
             const cancha = el.codigo ? porCodigo.get(el.codigo) : undefined;
             if (!cancha) return <Hueco key={`h${i}`} el={el} w={w} h={h} />;
@@ -126,6 +244,8 @@ export function PlanoSede({
                 el={el}
                 w={w}
                 h={h}
+                u={u}
+                up={up}
                 cancha={cancha}
                 estado={estado}
                 hora={hora}
@@ -167,6 +287,12 @@ const ESTILO_PASTILLA: Record<EstadoCancha["tipo"], string> = {
   cerrado: "bg-slate-800/85 text-slate-100",
 };
 
+/** Turno ocupado solo en parte: pastilla mitad libre, mitad ocupada. */
+const PASTILLA_PARCIAL: Partial<Record<EstadoCancha["tipo"], string>> = {
+  reservada: "linear-gradient(90deg, #059669 0 50%, #730d32 50% 100%)",
+  bloqueada: "linear-gradient(90deg, #059669 0 50%, #64748b 50% 100%)",
+};
+
 const TINTE: Record<EstadoCancha["tipo"], string> = {
   libre: "transparent",
   reservada: "rgba(115,13,50,0.38)",
@@ -179,6 +305,9 @@ interface LosaProps {
   el: ElementoPlano;
   w: number;
   h: number;
+  /** px por unidad del plano: en altura (u) y en el plano (up). */
+  u: number;
+  up: number;
   cancha: Cancha;
   estado: EstadoCancha;
   hora: string;
@@ -192,11 +321,13 @@ interface LosaProps {
   onElegir: () => void;
 }
 
-function Losa({ ref, el, w, h, cancha, estado, hora, tresD, reducido, transicion, elegida, encima, atenuado, onHover, onElegir }: LosaProps) {
+function Losa({ ref, el, w, h, u, up, cancha, estado, hora, tresD, reducido, transicion, elegida, encima, atenuado, onHover, onElegir }: LosaProps) {
   const sup = SUPERFICIES[cancha.superficie] ?? SUPERFICIES.otro;
   const altura = elegida ? ALTURA.elegida : encima ? ALTURA.hover : ALTURA.base;
   const etiqueta = etiquetaEstado(estado);
   const mov = reducido ? sinAnimar : resorte;
+  const equipo = new Set(cancha.equipamiento);
+  const parcial = (estado.tipo === "reservada" || estado.tipo === "bloqueada") && !!estado.parcial;
 
   return (
     <>
@@ -223,7 +354,7 @@ function Losa({ ref, el, w, h, cancha, estado, hora, tresD, reducido, transicion
         className="group cursor-pointer outline-none"
         style={{ ...caja(el, w, h), transformStyle: "preserve-3d" }}
         initial={false}
-        animate={{ z: tresD ? altura + GROSOR : 0, scale: !tresD && (elegida || encima) ? 1.025 : 1 }}
+        animate={{ z: tresD ? (altura + GROSOR) * u : 0, scale: !tresD && (elegida || encima) ? 1.025 : 1 }}
         transition={mov}
         whileTap={reducido ? undefined : { scale: 0.985 }}
       >
@@ -238,7 +369,16 @@ function Losa({ ref, el, w, h, cancha, estado, hora, tresD, reducido, transicion
               : "inset 0 0 0 1px rgba(255,255,255,0.28), inset 0 -2px 0 rgba(0,0,0,0.08)",
           }}
         >
-          <LineasCancha />
+          <LineasCancha equipo={equipo} simbolos={!tresD} reducido={reducido} />
+          {/* Luz cenital: más clara arriba a la izquierda. */}
+          <span
+            aria-hidden
+            className="pointer-events-none absolute inset-0 block rounded-[3px]"
+            style={{
+              background:
+                "linear-gradient(135deg, rgba(255,255,255,0.2) 0%, rgba(255,255,255,0.04) 45%, rgba(0,0,0,0.07) 100%)",
+            }}
+          />
           <AnimatePresence initial={false}>
             <motion.span
               key={estado.tipo + etiqueta}
@@ -246,7 +386,7 @@ function Losa({ ref, el, w, h, cancha, estado, hora, tresD, reducido, transicion
               className="absolute inset-0 block rounded-[3px]"
               style={{ background: TINTE[estado.tipo] }}
               initial={{ opacity: 0 }}
-              animate={{ opacity: atenuado && estado.tipo !== "cerrado" ? 0.55 : 1 }}
+              animate={{ opacity: (atenuado && estado.tipo !== "cerrado" ? 0.55 : 1) * (parcial ? 0.5 : 1) }}
               exit={{ opacity: 0 }}
               transition={{ duration: reducido ? 0 : 0.35 }}
             />
@@ -259,29 +399,34 @@ function Losa({ ref, el, w, h, cancha, estado, hora, tresD, reducido, transicion
             <span
               aria-hidden
               className="absolute left-0 top-full block w-full"
-              style={{ height: GROSOR, background: sup.frente, transformOrigin: "top", transform: "rotateX(-90deg)" }}
+              style={{ height: GROSOR * u, background: `linear-gradient(${sup.frente}, ${sup.lado})`, transformOrigin: "top", transform: "rotateX(-90deg)" }}
             />
             <span
               aria-hidden
               className="absolute right-full top-0 block h-full"
-              style={{ width: GROSOR, background: sup.lado, transformOrigin: "right", transform: "rotateY(-90deg)" }}
+              style={{ width: GROSOR * u, background: sup.lado, transformOrigin: "right", transform: "rotateY(-90deg)" }}
             />
           </>
         )}
 
-        {/* Rótulo: de frente a quien mira (deshace la inclinación). */}
+        <Equipamiento equipo={equipo} ancho={el.w} largo={el.h} up={up} uz={u} reducido={reducido} visible={tresD} />
+
+        {/* Rótulo: de frente a quien mira (deshace la inclinación); flota sobre la red. */}
         <motion.span
           className="pointer-events-none absolute left-1/2 top-1/2 block"
           style={{ transformStyle: "preserve-3d" }}
           initial={false}
-          animate={{ rotateZ: tresD ? 38 : 0 }}
+          animate={{
+            rotateZ: tresD ? -VISTA.rotateZ : 0,
+            z: tresD ? (equipo.has("red_voley") ? RED.tope + 3 : 2) * u : 0,
+          }}
           transition={transicion}
         >
           <motion.span
             className="block"
             style={{ transformStyle: "preserve-3d", transformOrigin: "50% 100%" }}
             initial={false}
-            animate={{ rotateX: tresD ? -56 : 0, x: "-50%", y: tresD ? "-92%" : "-50%" }}
+            animate={{ rotateX: tresD ? -VISTA.rotateX : 0, x: "-50%", y: tresD ? "-92%" : "-50%" }}
             transition={transicion}
           >
             <span className="flex flex-col items-center gap-[0.5cqw]">
@@ -305,7 +450,10 @@ function Losa({ ref, el, w, h, cancha, estado, hora, tresD, reducido, transicion
                     "block max-w-[24cqw] truncate whitespace-nowrap rounded-full px-[1.2cqw] py-[0.3cqw] font-heading font-medium leading-tight shadow-sm",
                     ESTILO_PASTILLA[estado.tipo]
                   )}
-                  style={{ fontSize: "clamp(8px, 1.75cqw, 12px)" }}
+                  style={{
+                    fontSize: "clamp(8px, 1.75cqw, 12px)",
+                    background: parcial ? PASTILLA_PARCIAL[estado.tipo] : undefined,
+                  }}
                 >
                   {etiqueta}
                 </motion.span>
@@ -318,14 +466,364 @@ function Losa({ ref, el, w, h, cancha, estado, hora, tresD, reducido, transicion
   );
 }
 
-/** Líneas de juego sutiles (decorativas). */
-function LineasCancha() {
+/** Líneas de juego sutiles y, en el 2D, el equipamiento visto desde arriba. */
+function LineasCancha({ equipo, simbolos, reducido }: { equipo: Set<string>; simbolos: boolean; reducido: boolean }) {
+  const trazo = { vectorEffect: "non-scaling-stroke" as const, fill: "none" };
   return (
     <svg aria-hidden className="absolute inset-[7%] block h-[86%] w-[86%] overflow-visible" viewBox="0 0 100 100" preserveAspectRatio="none">
-      <rect x="0" y="0" width="100" height="100" fill="none" stroke="rgba(255,255,255,0.55)" strokeWidth="1.2" vectorEffect="non-scaling-stroke" />
-      <line x1="0" y1="50" x2="100" y2="50" stroke="rgba(255,255,255,0.5)" strokeWidth="1" vectorEffect="non-scaling-stroke" />
-      <ellipse cx="50" cy="50" rx="16" ry="9" fill="none" stroke="rgba(255,255,255,0.45)" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+      <rect x="0" y="0" width="100" height="100" stroke="rgba(255,255,255,0.55)" strokeWidth="1.2" {...trazo} />
+      <line x1="0" y1="50" x2="100" y2="50" stroke="rgba(255,255,255,0.5)" strokeWidth="1" {...trazo} />
+      <ellipse cx="50" cy="50" rx="16" ry="9" stroke="rgba(255,255,255,0.45)" strokeWidth="1" {...trazo} />
+      <motion.g initial={false} animate={{ opacity: simbolos ? 1 : 0 }} transition={{ duration: reducido ? 0 : 0.35 }}>
+        {equipo.has("arcos") && (
+          <>
+            <rect x="40" y="-4.5" width="20" height="4.5" stroke="rgba(255,255,255,0.9)" strokeWidth="1.6" {...trazo} />
+            <rect x="40" y="100" width="20" height="4.5" stroke="rgba(255,255,255,0.9)" strokeWidth="1.6" {...trazo} />
+          </>
+        )}
+        {equipo.has("aros") && (
+          <>
+            <line x1="44" y1="1.5" x2="56" y2="1.5" stroke="rgba(255,255,255,0.9)" strokeWidth="2" {...trazo} />
+            <ellipse cx="50" cy="4.5" rx="2.8" ry="1.9" stroke="#f97316" strokeWidth="1.6" {...trazo} />
+            <line x1="44" y1="98.5" x2="56" y2="98.5" stroke="rgba(255,255,255,0.9)" strokeWidth="2" {...trazo} />
+            <ellipse cx="50" cy="95.5" rx="2.8" ry="1.9" stroke="#f97316" strokeWidth="1.6" {...trazo} />
+          </>
+        )}
+        {equipo.has("red_voley") && (
+          <>
+            <line x1="-5" y1="50" x2="105" y2="50" stroke="rgba(31,31,31,0.55)" strokeWidth="2.2" strokeDasharray="3 2" {...trazo} />
+            <circle cx="-5" cy="50" r="1.2" fill="rgba(255,255,255,0.95)" />
+            <circle cx="105" cy="50" r="1.2" fill="rgba(255,255,255,0.95)" />
+          </>
+        )}
+      </motion.g>
     </svg>
+  );
+}
+
+// ------------------------------------------------------------
+// Equipamiento 3D: arcos, aros y red de vóley
+// ------------------------------------------------------------
+// Medidas en unidades del plano (una cancha de fútbol 5 mide ~150 de ancho),
+// exageradas como en una maqueta para que se lean.
+// Lo que va sobre la tapa se mide con `up`; las alturas (z) con `uz`, porque
+// el scale del piso no achica la profundidad.
+
+const ARCO = { ancho: 30, alto: 13, fondo: 8, fondoAlto: 0.55, palo: 1.1 };
+const ARO = { tablero: 15, tableroAlto: 9.5, tableroBase: 18, aro: 19.5, diametro: 6, poste: 25 };
+const RED = { base: 9, tope: 16, poste: 17 };
+
+const MALLA_BLANCA: React.CSSProperties = {
+  backgroundColor: "rgba(255,255,255,0.12)",
+  backgroundImage:
+    "repeating-linear-gradient(0deg, rgba(255,255,255,0.75) 0 1px, transparent 1px 4px), repeating-linear-gradient(90deg, rgba(255,255,255,0.75) 0 1px, transparent 1px 4px)",
+};
+const MALLA_NEGRA: React.CSSProperties = {
+  backgroundColor: "rgba(20,20,20,0.08)",
+  backgroundImage:
+    "repeating-linear-gradient(0deg, rgba(20,20,20,0.6) 0 1px, transparent 1px 4px), repeating-linear-gradient(90deg, rgba(20,20,20,0.6) 0 1px, transparent 1px 4px)",
+};
+
+interface Pieza {
+  up: number;
+  uz: number;
+  reducido: boolean;
+  visible: boolean;
+  demora: number;
+}
+
+/**
+ * Plano vertical con la base centrada en (x, y) de la tapa (px), a lo largo
+ * de X o de Y. Se levanta girando desde el piso. `inclinacion` -90 = parado.
+ */
+function Parado({
+  x,
+  y,
+  z = 0,
+  ancho,
+  alto,
+  eje = "x",
+  inclinacion = -90,
+  reducido,
+  visible,
+  demora,
+  className,
+  style,
+  children,
+}: Omit<Pieza, "up" | "uz"> & {
+  x: number;
+  y: number;
+  z?: number;
+  ancho: number;
+  alto: number;
+  eje?: "x" | "y";
+  inclinacion?: number;
+  className?: string;
+  style?: React.CSSProperties;
+  children?: React.ReactNode;
+}) {
+  return (
+    <span
+      className="absolute block"
+      style={{
+        left: x,
+        top: y,
+        width: 0,
+        height: 0,
+        transformStyle: "preserve-3d",
+        transform: `translateZ(${z}px)${eje === "y" ? " rotateZ(90deg)" : ""}`,
+      }}
+    >
+      <motion.span
+        className={cn("absolute block", className)}
+        style={{ left: -ancho / 2, top: -alto, width: ancho, height: alto, transformOrigin: "50% 100%", ...style }}
+        initial={reducido ? false : { rotateX: 0, opacity: 0 }}
+        animate={{ rotateX: visible ? inclinacion : 0, opacity: visible ? 1 : 0 }}
+        transition={
+          reducido
+            ? sinAnimar
+            : {
+                rotateX: { type: "spring", stiffness: 170, damping: 17, delay: visible ? demora : 0 },
+                opacity: { duration: 0.25, delay: visible ? demora : 0.15 },
+              }
+        }
+      >
+        {children}
+      </motion.span>
+    </span>
+  );
+}
+
+/** Pieza horizontal (aro) a una altura z, centrada en (x, y). */
+function Horizontal({
+  x,
+  y,
+  z,
+  lado,
+  reducido,
+  visible,
+  demora,
+  style,
+}: Omit<Pieza, "up" | "uz"> & { x: number; y: number; z: number; lado: number; style?: React.CSSProperties }) {
+  return (
+    <motion.span
+      className="absolute block rounded-full"
+      style={{ left: x - lado / 2, top: y - lado / 2, width: lado, height: lado, ...style }}
+      initial={reducido ? false : { z: 0, opacity: 0, scale: 0.4 }}
+      animate={{ z: visible ? z : 0, opacity: visible ? 1 : 0, scale: visible ? 1 : 0.4 }}
+      transition={reducido ? sinAnimar : { ...resorte, delay: visible ? demora : 0 }}
+    />
+  );
+}
+
+/** Poste: dos planos cruzados para que tenga cuerpo desde cualquier lado. */
+function Poste({ x, y, alto, grueso, color, ...p }: Omit<Pieza, "up" | "uz"> & { x: number; y: number; alto: number; grueso: number; color: [string, string] }) {
+  return (
+    <>
+      <Parado {...p} x={x} y={y} ancho={grueso} alto={alto} style={{ background: color[0] }} />
+      <Parado {...p} x={x} y={y} ancho={grueso} alto={alto} eje="y" style={{ background: color[1] }} />
+    </>
+  );
+}
+
+function Equipamiento({
+  equipo,
+  ancho,
+  largo,
+  up,
+  uz,
+  reducido,
+  visible = true,
+}: {
+  equipo: Set<string>;
+  /** Medidas de la cancha en unidades del plano. */
+  ancho: number;
+  largo: number;
+  up: number;
+  uz: number;
+  reducido: boolean;
+  visible?: boolean;
+}) {
+  const arcos = equipo.has("arcos");
+  const aros = equipo.has("aros");
+  const red = equipo.has("red_voley");
+  if (!arcos && !aros && !red) return null;
+  const p = { up, uz, reducido, visible };
+  return (
+    <span aria-hidden className="pointer-events-none absolute inset-0 block" style={{ transformStyle: "preserve-3d" }}>
+      {(arcos || aros) &&
+        [0, 1].map((lado) => (
+          // El extremo de abajo es el de arriba girado media vuelta.
+          <span
+            key={lado}
+            className="absolute inset-0 block"
+            style={{ transformStyle: "preserve-3d", transform: lado ? "rotateZ(180deg)" : undefined }}
+          >
+            <Extremo {...p} W={ancho} H={largo} arcos={arcos} aros={aros} demora={0.1 + lado * 0.08} />
+          </span>
+        ))}
+      {red && <RedVoley {...p} W={ancho} H={largo} demora={0.2} />}
+    </span>
+  );
+}
+
+/** Arco y/o aro del extremo de arriba de la cancha (y crece hacia adentro). */
+function Extremo({ W, H, up, uz, arcos, aros, demora, ...p }: Pieza & { W: number; H: number; arcos: boolean; aros: boolean }) {
+  const cx = (W / 2) * up;
+  const linea = H * 0.07;
+  const A = Math.min(ARCO.ancho, W * 0.32);
+  const fondo = ARCO.fondo;
+  const caida = ARCO.alto * (1 - ARCO.fondoAlto);
+  // Techo de la red: del travesaño baja hasta el fondo.
+  const techoY = fondo * up;
+  const techoZ = caida * uz;
+  const yPoste = arcos ? linea - fondo - 3 : linea - 4;
+  const yTablero = linea + 1;
+  const yAro = yTablero + 0.4 + ARO.diametro / 2;
+  const q = { ...p, demora };
+
+  return (
+    <>
+      {arcos && (
+        <>
+          <Parado {...q} x={cx} y={(linea - fondo) * up} ancho={A * up} alto={ARCO.alto * ARCO.fondoAlto * uz} style={MALLA_BLANCA} />
+          <Parado
+            {...q}
+            x={cx}
+            y={linea * up}
+            z={ARCO.alto * uz}
+            ancho={A * up}
+            alto={Math.hypot(techoY, techoZ)}
+            inclinacion={(Math.atan2(techoZ, techoY) * 180) / Math.PI}
+            style={MALLA_BLANCA}
+          />
+          {[-1, 1].map((s) => (
+            <Parado
+              key={s}
+              {...q}
+              x={cx + (s * A * up) / 2}
+              y={(linea - fondo / 2) * up}
+              ancho={fondo * up}
+              alto={ARCO.alto * uz}
+              eje="y"
+              style={{ ...MALLA_BLANCA, clipPath: `polygon(0 ${(1 - ARCO.fondoAlto) * 100}%, 100% 0, 100% 100%, 0 100%)` }}
+            />
+          ))}
+          {/* Palos y travesaño. */}
+          <Parado
+            {...q}
+            x={cx}
+            y={linea * up}
+            ancho={A * up}
+            alto={ARCO.alto * uz}
+            style={{
+              borderStyle: "solid",
+              borderColor: "#fbfbfa",
+              borderWidth: `${ARCO.palo * uz}px ${ARCO.palo * up}px 0`,
+              boxShadow: "inset 0 0 0 0.5px rgba(0,0,0,0.12), 0 0 0 0.5px rgba(0,0,0,0.12)",
+            }}
+          />
+        </>
+      )}
+      {aros && (
+        <>
+          <Poste {...q} x={cx} y={yPoste * up} alto={ARO.poste * uz} grueso={1.8 * up} color={["#4b5563", "#374151"]} />
+          <Parado
+            {...q}
+            x={cx}
+            y={((yPoste + yTablero) / 2) * up}
+            z={(ARO.poste - 2.6) * uz}
+            ancho={(yTablero - yPoste) * up}
+            alto={1.8 * uz}
+            eje="y"
+            style={{ background: "#4b5563" }}
+          />
+          <Parado
+            {...q}
+            demora={demora + 0.06}
+            x={cx}
+            y={yTablero * up}
+            z={ARO.tableroBase * uz}
+            ancho={ARO.tablero * up}
+            alto={ARO.tableroAlto * uz}
+            style={{
+              background: "rgba(255,255,255,0.93)",
+              border: `${0.45 * up}px solid #374151`,
+              borderRadius: 1,
+              boxShadow: "0 0 0 0.5px rgba(0,0,0,0.15)",
+            }}
+          >
+            <span
+              className="absolute block"
+              style={{ left: "34%", width: "32%", bottom: "10%", height: "40%", border: `${0.35 * up}px solid #dc4a12` }}
+            />
+          </Parado>
+          {(["x", "y"] as const).map((eje) => (
+            <Parado
+              key={eje}
+              {...q}
+              demora={demora + 0.12}
+              x={cx}
+              y={yAro * up}
+              z={(ARO.aro - 4) * uz}
+              ancho={ARO.diametro * 0.92 * up}
+              alto={4 * uz}
+              eje={eje}
+              style={{ ...MALLA_BLANCA, backgroundColor: "rgba(255,255,255,0.25)", clipPath: "polygon(0 0, 100% 0, 78% 100%, 22% 100%)" }}
+            />
+          ))}
+          <Horizontal
+            {...q}
+            demora={demora + 0.12}
+            x={cx}
+            y={yAro * up}
+            z={ARO.aro * uz}
+            lado={ARO.diametro * up}
+            style={{ border: `${Math.max(1.2, 0.55 * up)}px solid #ea580c` }}
+          />
+        </>
+      )}
+    </>
+  );
+}
+
+/** Red de vóley sobre la línea de mitad, con postes y antenas. */
+function RedVoley({ W, H, up, uz, demora, ...p }: Pieza & { W: number; H: number }) {
+  const y = (H / 2) * up;
+  const xi = W * 0.07 - 2;
+  const xd = W * 0.93 + 2;
+  const q = { ...p, demora };
+  return (
+    <>
+      {[xi, xd].map((x) => (
+        <Poste key={x} {...q} x={x * up} y={y} alto={RED.poste * uz} grueso={1.4 * up} color={["#e5e7eb", "#9ca3af"]} />
+      ))}
+      <Parado
+        {...q}
+        demora={demora + 0.08}
+        x={(W / 2) * up}
+        y={y}
+        z={RED.base * uz}
+        ancho={(xd - xi) * up}
+        alto={(RED.tope - RED.base) * uz}
+        style={{ ...MALLA_NEGRA, borderTop: `${0.7 * uz}px solid #fafafa`, borderBottom: `${0.3 * uz}px solid #fafafa` }}
+      />
+      {[W * 0.07, W * 0.93].map((x) => (
+        <Parado
+          key={x}
+          {...q}
+          demora={demora + 0.14}
+          x={x * up}
+          y={y}
+          z={RED.base * uz}
+          ancho={Math.max(1.5, 0.5 * up)}
+          alto={(RED.tope - RED.base + 4.5) * uz}
+          style={{
+            background: `repeating-linear-gradient(0deg, #dc2626 0 ${uz}px, #fafafa ${uz}px ${2 * uz}px)`,
+          }}
+        />
+      ))}
+    </>
   );
 }
 
@@ -333,14 +831,14 @@ function LineasCancha() {
 // Zona, etiqueta y cancha sin cargar
 // ------------------------------------------------------------
 
-function Zona({ el, w, h, tresD, transicion }: { el: ElementoPlano; w: number; h: number; tresD: boolean; transicion: object }) {
+function Zona({ el, w, h, u, tresD, transicion }: { el: ElementoPlano; w: number; h: number; u: number; tresD: boolean; transicion: object }) {
   return (
     <motion.div
       aria-hidden
       className="pointer-events-none"
       style={{ ...caja(el, w, h), transformStyle: "preserve-3d" }}
       initial={false}
-      animate={{ z: tresD ? 4 : 0 }}
+      animate={{ z: tresD ? 3 * u : 0 }}
       transition={transicion}
     >
       <span
@@ -358,7 +856,7 @@ function Zona({ el, w, h, tresD, transicion }: { el: ElementoPlano; w: number; h
       {tresD && (
         <span
           className="absolute left-0 top-full block w-full"
-          style={{ height: 4, background: "#bcb2a3", transformOrigin: "top", transform: "rotateX(-90deg)" }}
+          style={{ height: 3 * u, background: "#bcb2a3", transformOrigin: "top", transform: "rotateX(-90deg)" }}
         />
       )}
     </motion.div>

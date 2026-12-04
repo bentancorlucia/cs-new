@@ -290,6 +290,32 @@ export function aHora(min: number): string {
   return `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
 }
 
+/** Las reservas empiezan y terminan en múltiplos de 15 minutos (19:15, 20:30…). */
+export const PASO_RESERVA_MIN = 15;
+/** Duración mínima de una reserva (la base exige lo mismo). */
+export const DURACION_MINIMA_MIN = 30;
+
+/** Horas elegibles entre apertura y cierre, cada `paso` minutos (en minutos del día). */
+export function horasCada(desde: number, hasta: number, paso = PASO_RESERVA_MIN): number[] {
+  const inicio = Math.ceil(desde / paso) * paso;
+  const horas: number[] = [];
+  for (let m = inicio; m <= hasta; m += paso) horas.push(m);
+  return horas;
+}
+
+/** Minutos desde la medianoche de `fecha` (Montevideo) hasta el instante. */
+export function minutosDelDia(fecha: string, iso: string): number {
+  return Math.round((Date.parse(iso) - Date.parse(instante(fecha, "00:00"))) / 60000);
+}
+
+/** "1 h 30 min", "45 min", "2 h". */
+export function duracionTexto(min: number): string {
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  if (!h) return `${m} min`;
+  return m ? `${h} h ${m} min` : `${h} h`;
+}
+
 export function turnosDeSede(sede: Pick<Sede, "hora_apertura" | "hora_cierre" | "duracion_turno_min">): Turno[] {
   const ini = aMinutos(sede.hora_apertura);
   const fin = aMinutos(sede.hora_cierre);
@@ -329,11 +355,40 @@ function seSolapan(a: { inicio: string; fin: string }, b: { inicio: string; fin:
 // Estado de una cancha en un rango
 // ------------------------------------------------------------
 
+/** Un rato libre dentro del rango consultado ("20:00" a "20:30"). */
+export interface Rato {
+  desde: string;
+  hasta: string;
+}
+
+/**
+ * Estado de la cancha en un rango (un turno). Las reservas no tienen por qué
+ * coincidir con los turnos: si el rango está ocupado solo en parte, `libres`
+ * dice qué ratos quedan libres (vacío: ocupado entero).
+ */
 export type EstadoCancha =
   | { tipo: "libre" }
-  | { tipo: "reservada"; reserva: ReservaAgenda }
-  | { tipo: "bloqueada"; bloqueo: BloqueoAgenda }
+  | { tipo: "reservada"; reserva: ReservaAgenda; libres: Rato[]; parcial: string | null; otras: number }
+  | { tipo: "bloqueada"; bloqueo: BloqueoAgenda; libres: Rato[]; parcial: string | null }
   | { tipo: "cerrado"; motivo: string };
+
+/** Ratos de [inicio, fin) que no tapa ningún intervalo. */
+function ratosLibres(rango: { inicio: string; fin: string }, ocupados: { inicio: string; fin: string }[]): Rato[] {
+  const ini = Date.parse(rango.inicio);
+  const fin = Date.parse(rango.fin);
+  const tramos = ocupados
+    .map((o) => [Math.max(ini, Date.parse(o.inicio)), Math.min(fin, Date.parse(o.fin))] as const)
+    .filter(([a, b]) => b > a)
+    .sort((x, y) => x[0] - y[0]);
+  const libres: Rato[] = [];
+  let cursor = ini;
+  for (const [a, b] of tramos) {
+    if (a > cursor) libres.push({ desde: horaLocal(new Date(cursor).toISOString()), hasta: horaLocal(new Date(a).toISOString()) });
+    cursor = Math.max(cursor, b);
+  }
+  if (cursor < fin) libres.push({ desde: horaLocal(new Date(cursor).toISOString()), hasta: horaLocal(new Date(fin).toISOString()) });
+  return libres;
+}
 
 export function estadoEn(
   sede: Sede,
@@ -345,10 +400,16 @@ export function estadoEn(
   if (!sede.activa) return { tipo: "cerrado", motivo: "Sede no habilitada" };
   if (!abiertaEl(sede, fecha)) return { tipo: "cerrado", motivo: "Cerrado ese día" };
   if (!cancha.activa) return { tipo: "cerrado", motivo: "Cancha no habilitada" };
-  const reserva = agenda.reservas.find((r) => r.cancha_id === cancha.id && seSolapan(r, rango));
-  if (reserva) return { tipo: "reservada", reserva };
-  const bloqueo = agenda.bloqueos.find((b) => (b.cancha_id === null || b.cancha_id === cancha.id) && seSolapan(b, rango));
-  if (bloqueo) return { tipo: "bloqueada", bloqueo };
+  const reservas = agenda.reservas
+    .filter((r) => r.cancha_id === cancha.id && seSolapan(r, rango))
+    .sort((a, b) => Date.parse(a.inicio) - Date.parse(b.inicio));
+  const bloqueos = agenda.bloqueos
+    .filter((b) => (b.cancha_id === null || b.cancha_id === cancha.id) && seSolapan(b, rango))
+    .sort((a, b) => Date.parse(a.inicio) - Date.parse(b.inicio));
+  const libres = reservas.length || bloqueos.length ? ratosLibres(rango, [...reservas, ...bloqueos]) : [];
+  const parcial = etiquetaParcial(libres, rango);
+  if (reservas.length) return { tipo: "reservada", reserva: reservas[0], libres, parcial, otras: reservas.length - 1 };
+  if (bloqueos.length) return { tipo: "bloqueada", bloqueo: bloqueos[0], libres, parcial };
   return { tipo: "libre" };
 }
 
@@ -356,14 +417,26 @@ export function quienReserva(r: Pick<ReservaAgenda, "disciplina" | "motivo">): s
   return r.disciplina ?? r.motivo ?? "Reservada";
 }
 
+/** "Libre hasta 20:30", "Libre desde 20:30" o "Libre a ratos" si el turno está ocupado en parte. */
+export function etiquetaParcial(libres: Rato[], rango: { inicio: string; fin: string }): string | null {
+  if (libres.length === 0) return null;
+  if (libres.length === 1) {
+    const [l] = libres;
+    if (l.desde === horaLocal(rango.inicio)) return `Libre hasta ${l.hasta}`;
+    if (l.hasta === horaLocal(rango.fin)) return `Libre desde ${l.desde}`;
+    return `Libre ${l.desde}–${l.hasta}`;
+  }
+  return "Libre a ratos";
+}
+
 export function etiquetaEstado(e: EstadoCancha): string {
   switch (e.tipo) {
     case "libre":
       return "Libre";
     case "reservada":
-      return quienReserva(e.reserva);
+      return e.parcial ?? (e.otras ? `${quienReserva(e.reserva)} +${e.otras}` : quienReserva(e.reserva));
     case "bloqueada":
-      return TIPOS_BLOQUEO[e.bloqueo.tipo] ?? "Bloqueada";
+      return e.parcial ?? TIPOS_BLOQUEO[e.bloqueo.tipo] ?? "Bloqueada";
     case "cerrado":
       return "Cerrado";
   }
@@ -376,9 +449,13 @@ export function descripcionAccesible(cancha: Cancha, e: EstadoCancha, hora: stri
     e.tipo === "libre"
       ? "libre"
       : e.tipo === "reservada"
-        ? `reservada por ${quienReserva(e.reserva)}`
+        ? `reservada por ${quienReserva(e.reserva)} de ${horaLocal(e.reserva.inicio)} a ${horaLocal(e.reserva.fin)}${libresTexto(e.libres)}`
         : e.tipo === "bloqueada"
-          ? `bloqueada: ${e.bloqueo.motivo}`
+          ? `bloqueada: ${e.bloqueo.motivo}${libresTexto(e.libres)}`
           : "cerrada";
   return `${cancha.codigo}, ${sup}, ${estado} a las ${hora}`;
+}
+
+function libresTexto(libres: Rato[]): string {
+  return libres.length ? `; libre ${libres.map((l) => `de ${l.desde} a ${l.hasta}`).join(" y ")}` : "";
 }
