@@ -59,6 +59,8 @@ import {
   Instagram,
   LayoutGrid,
   Sparkles,
+  MapPinned,
+  SlidersHorizontal,
 } from "lucide-react";
 import { useRoles } from "@/hooks/use-roles";
 import { RoleSwitcher } from "@/components/layout/role-switcher";
@@ -171,6 +173,23 @@ const NAV_SECTIONS: NavSection[] = [
       { href: "/cuotas/morosidad", label: "Morosidad", icon: AlertTriangle },
       { href: "/secretaria/planes", label: "Planes y precios", icon: Tags, roles: ["tesorero", "comision_fiscal"] },
       { href: "/secretaria/disciplinas", label: "Disciplinas", icon: Dumbbell, roles: ["tesorero", "comision_fiscal"] },
+    ],
+  },
+  {
+    title: "Canchas",
+    requiredRoles: [
+      "super_admin",
+      "secretaria",
+      "tesorero",
+      "tienda",
+      "comision_fiscal",
+      "eventos",
+      "scanner",
+      "representante_disciplina",
+    ],
+    items: [
+      { href: "/canchas", label: "Reservas", icon: MapPinned, exact: true },
+      { href: "/canchas/gestion", label: "Gestión", icon: SlidersHorizontal, roles: ["super_admin", "secretaria"] },
     ],
   },
   {
