@@ -293,7 +293,7 @@ export function aHora(min: number): string {
 /** Las reservas empiezan y terminan en múltiplos de 15 minutos (19:15, 20:30…). */
 export const PASO_RESERVA_MIN = 15;
 /** Duración mínima de una reserva (la base exige lo mismo). */
-export const DURACION_MINIMA_MIN = 30;
+export const DURACION_MINIMA_MIN = 60;
 
 /** Horas elegibles entre apertura y cierre, cada `paso` minutos (en minutos del día). */
 export function horasCada(desde: number, hasta: number, paso = PASO_RESERVA_MIN): number[] {

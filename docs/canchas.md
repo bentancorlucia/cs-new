@@ -10,8 +10,10 @@ Módulo del panel para reservar canchas del club. Rama `rediseno`, schema `canch
   (JSON) y sus canchas desde *Canchas → Gestión*.
 - Las canchas no se dividen: una reserva ocupa la cancha entera.
 - El Colegio Seminario alquila horarios fijos: en esos horarios la cancha está bloqueada.
-- El gimnasio del Gonzaga (otro piso, abajo) por ahora **no se reserva**: solo aparece como
-  etiqueta en el plano.
+- El gimnasio del Gonzaga (planta baja) se reserva como una cancha más: código `GIM`, parquet,
+  básquet/vóley/handball, con aros y red (se ajusta en *Gestión*). En el plano va debajo de G2
+  y G3. Las canchas más anchas que largas (como el gimnasio) dibujan arcos y aros en los
+  costados.
 
 ## Horario
 
@@ -27,7 +29,8 @@ Todo se configura por sede:
 Turnos del Gonzaga: 19:00, 20:00 y 21:00. Los turnos son la grilla de la vista (selector del
 plano, columnas de la línea de tiempo); las reservas pueden empezar y terminar a cualquier hora
 en pasos de **15 minutos** (19:15–20:30, 20:30–21:30…) dentro del horario, y duran **al menos
-30 minutos** (migración `20261205000000_canchas_horas_libres`). Si un turno queda ocupado en
+1 hora** (migraciones `20261205000000_canchas_horas_libres` y
+`20261205010000_canchas_gimnasio_minimo_hora`). Si un turno queda ocupado en
 parte, el plano lo dice ("Libre hasta 20:30", "Libre desde 21:30", "Libre a ratos") y la ficha
 ofrece reservar el rato libre.
 
@@ -84,14 +87,15 @@ El plano es dato, no código. Unidades libres de un `viewBox` (el del Gonzaga es
 
 ```json
 {
-  "viewBox": "0 0 680 360",
+  "viewBox": "0 0 680 470",
   "elementos": [
     { "tipo": "zona", "x": 20, "y": 30, "w": 150, "h": 50, "texto": "Explanada" },
     { "tipo": "cancha", "codigo": "G4", "x": 20, "y": 88, "w": 150, "h": 190 },
     { "tipo": "cancha", "codigo": "G1", "x": 180, "y": 30, "w": 150, "h": 248 },
     { "tipo": "cancha", "codigo": "G2", "x": 340, "y": 88, "w": 150, "h": 210 },
     { "tipo": "cancha", "codigo": "G3", "x": 500, "y": 20, "w": 160, "h": 278 },
-    { "tipo": "etiqueta", "texto": "Abajo: gimnasio", "x": 340, "y": 310, "w": 320, "h": 28 }
+    { "tipo": "etiqueta", "texto": "Planta baja · gimnasio", "x": 20, "y": 372, "w": 300, "h": 28 },
+    { "tipo": "cancha", "codigo": "GIM", "x": 340, "y": 316, "w": 320, "h": 144 }
   ]
 }
 ```
@@ -210,6 +214,5 @@ Menú del panel: sección **Canchas** → *Reservas* (todos) y *Gestión* (secre
 
 ## Pendiente / fuera de alcance
 
-- Gimnasio del Gonzaga (otro piso) como cancha reservable.
 - Feriados: por ahora se cargan como bloqueo puntual de toda la sede.
 - Avisos por mail de reservas canceladas por un bloqueo.

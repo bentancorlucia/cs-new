@@ -369,7 +369,7 @@ function Losa({ ref, el, w, h, u, up, cancha, estado, hora, tresD, reducido, tra
               : "inset 0 0 0 1px rgba(255,255,255,0.28), inset 0 -2px 0 rgba(0,0,0,0.08)",
           }}
         >
-          <LineasCancha equipo={equipo} simbolos={!tresD} reducido={reducido} />
+          <LineasCancha equipo={equipo} simbolos={!tresD} acostada={el.w > el.h} reducido={reducido} />
           {/* Luz cenital: más clara arriba a la izquierda. */}
           <span
             aria-hidden
@@ -467,36 +467,49 @@ function Losa({ ref, el, w, h, u, up, cancha, estado, hora, tresD, reducido, tra
 }
 
 /** Líneas de juego sutiles y, en el 2D, el equipamiento visto desde arriba. */
-function LineasCancha({ equipo, simbolos, reducido }: { equipo: Set<string>; simbolos: boolean; reducido: boolean }) {
+function LineasCancha({
+  equipo,
+  simbolos,
+  acostada,
+  reducido,
+}: {
+  equipo: Set<string>;
+  simbolos: boolean;
+  /** Más ancha que larga: el juego va de costado (líneas giradas). */
+  acostada: boolean;
+  reducido: boolean;
+}) {
   const trazo = { vectorEffect: "non-scaling-stroke" as const, fill: "none" };
   return (
     <svg aria-hidden className="absolute inset-[7%] block h-[86%] w-[86%] overflow-visible" viewBox="0 0 100 100" preserveAspectRatio="none">
       <rect x="0" y="0" width="100" height="100" stroke="rgba(255,255,255,0.55)" strokeWidth="1.2" {...trazo} />
-      <line x1="0" y1="50" x2="100" y2="50" stroke="rgba(255,255,255,0.5)" strokeWidth="1" {...trazo} />
-      <ellipse cx="50" cy="50" rx="16" ry="9" stroke="rgba(255,255,255,0.45)" strokeWidth="1" {...trazo} />
-      <motion.g initial={false} animate={{ opacity: simbolos ? 1 : 0 }} transition={{ duration: reducido ? 0 : 0.35 }}>
-        {equipo.has("arcos") && (
-          <>
-            <rect x="40" y="-4.5" width="20" height="4.5" stroke="rgba(255,255,255,0.9)" strokeWidth="1.6" {...trazo} />
-            <rect x="40" y="100" width="20" height="4.5" stroke="rgba(255,255,255,0.9)" strokeWidth="1.6" {...trazo} />
-          </>
-        )}
-        {equipo.has("aros") && (
-          <>
-            <line x1="44" y1="1.5" x2="56" y2="1.5" stroke="rgba(255,255,255,0.9)" strokeWidth="2" {...trazo} />
-            <ellipse cx="50" cy="4.5" rx="2.8" ry="1.9" stroke="#f97316" strokeWidth="1.6" {...trazo} />
-            <line x1="44" y1="98.5" x2="56" y2="98.5" stroke="rgba(255,255,255,0.9)" strokeWidth="2" {...trazo} />
-            <ellipse cx="50" cy="95.5" rx="2.8" ry="1.9" stroke="#f97316" strokeWidth="1.6" {...trazo} />
-          </>
-        )}
-        {equipo.has("red_voley") && (
-          <>
-            <line x1="-5" y1="50" x2="105" y2="50" stroke="rgba(31,31,31,0.55)" strokeWidth="2.2" strokeDasharray="3 2" {...trazo} />
-            <circle cx="-5" cy="50" r="1.2" fill="rgba(255,255,255,0.95)" />
-            <circle cx="105" cy="50" r="1.2" fill="rgba(255,255,255,0.95)" />
-          </>
-        )}
-      </motion.g>
+      <g transform={acostada ? "rotate(90 50 50)" : undefined}>
+        <line x1="0" y1="50" x2="100" y2="50" stroke="rgba(255,255,255,0.5)" strokeWidth="1" {...trazo} />
+        <ellipse cx="50" cy="50" rx="16" ry="9" stroke="rgba(255,255,255,0.45)" strokeWidth="1" {...trazo} />
+        <motion.g initial={false} animate={{ opacity: simbolos ? 1 : 0 }} transition={{ duration: reducido ? 0 : 0.35 }}>
+          {equipo.has("arcos") && (
+            <>
+              <rect x="40" y="-4.5" width="20" height="4.5" stroke="rgba(255,255,255,0.9)" strokeWidth="1.6" {...trazo} />
+              <rect x="40" y="100" width="20" height="4.5" stroke="rgba(255,255,255,0.9)" strokeWidth="1.6" {...trazo} />
+            </>
+          )}
+          {equipo.has("aros") && (
+            <>
+              <line x1="44" y1="1.5" x2="56" y2="1.5" stroke="rgba(255,255,255,0.9)" strokeWidth="2" {...trazo} />
+              <ellipse cx="50" cy="4.5" rx="2.8" ry="1.9" stroke="#f97316" strokeWidth="1.6" {...trazo} />
+              <line x1="44" y1="98.5" x2="56" y2="98.5" stroke="rgba(255,255,255,0.9)" strokeWidth="2" {...trazo} />
+              <ellipse cx="50" cy="95.5" rx="2.8" ry="1.9" stroke="#f97316" strokeWidth="1.6" {...trazo} />
+            </>
+          )}
+          {equipo.has("red_voley") && (
+            <>
+              <line x1="-5" y1="50" x2="105" y2="50" stroke="rgba(31,31,31,0.55)" strokeWidth="2.2" strokeDasharray="3 2" {...trazo} />
+              <circle cx="-5" cy="50" r="1.2" fill="rgba(255,255,255,0.95)" />
+              <circle cx="105" cy="50" r="1.2" fill="rgba(255,255,255,0.95)" />
+            </>
+          )}
+        </motion.g>
+      </g>
     </svg>
   );
 }
@@ -649,8 +662,23 @@ function Equipamiento({
   const red = equipo.has("red_voley");
   if (!arcos && !aros && !red) return null;
   const p = { up, uz, reducido, visible };
+  // Una cancha más ancha que larga (el gimnasio) juega de costado: se dibuja
+  // como si fuera vertical y se gira un cuarto de vuelta sobre su centro.
+  const acostada = ancho > largo;
+  const [W, H] = acostada ? [largo, ancho] : [ancho, largo];
   return (
-    <span aria-hidden className="pointer-events-none absolute inset-0 block" style={{ transformStyle: "preserve-3d" }}>
+    <span
+      aria-hidden
+      className="pointer-events-none absolute block"
+      style={{
+        transformStyle: "preserve-3d",
+        left: ((ancho - W) / 2) * up,
+        top: ((largo - H) / 2) * up,
+        width: W * up,
+        height: H * up,
+        transform: acostada ? "rotateZ(90deg)" : undefined,
+      }}
+    >
       {(arcos || aros) &&
         [0, 1].map((lado) => (
           // El extremo de abajo es el de arriba girado media vuelta.
@@ -659,10 +687,10 @@ function Equipamiento({
             className="absolute inset-0 block"
             style={{ transformStyle: "preserve-3d", transform: lado ? "rotateZ(180deg)" : undefined }}
           >
-            <Extremo {...p} W={ancho} H={largo} arcos={arcos} aros={aros} demora={0.1 + lado * 0.08} />
+            <Extremo {...p} W={W} H={H} arcos={arcos} aros={aros} demora={0.1 + lado * 0.08} />
           </span>
         ))}
-      {red && <RedVoley {...p} W={ancho} H={largo} demora={0.2} />}
+      {red && <RedVoley {...p} W={W} H={H} demora={0.2} />}
     </span>
   );
 }
