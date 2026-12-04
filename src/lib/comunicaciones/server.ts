@@ -51,6 +51,8 @@ export type ComunicacionesAdminClient = ReturnType<typeof createComunicacionesAd
 
 export const ROLES_GESTION = ["super_admin", "secretaria"];
 export const ROLES_LECTURA = [...ROLES_GESTION, "tesorero", "tienda"];
+/** Crear, aprobar, cancelar y reintentar publicaciones de Instagram (tesorería solo ve). */
+export const ROLES_PUBLICACION_IG = [...ROLES_GESTION, "tienda"];
 
 export async function permisosComunicaciones() {
   const roles = await getUserRoles();
@@ -58,6 +60,7 @@ export async function permisosComunicaciones() {
     roles,
     puedeVer: roles.some((r) => ROLES_LECTURA.includes(r)),
     puedeGestionar: roles.some((r) => ROLES_GESTION.includes(r)),
+    puedePublicarIg: roles.some((r) => ROLES_PUBLICACION_IG.includes(r)),
   };
 }
 
@@ -66,5 +69,13 @@ export async function exigirGestionComunicaciones() {
   const { puedeGestionar } = await permisosComunicaciones();
   if (!puedeGestionar) {
     throw new Error("No autorizado: requiere rol secretaría");
+  }
+}
+
+/** Para Server Actions de publicaciones de Instagram: secretaría, super_admin y tienda. */
+export async function exigirPublicacionIg() {
+  const { puedePublicarIg } = await permisosComunicaciones();
+  if (!puedePublicarIg) {
+    throw new Error("No autorizado: requiere rol secretaría o tienda");
   }
 }

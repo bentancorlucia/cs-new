@@ -45,7 +45,7 @@ El remitente que se configure en la pantalla tiene que ser la casilla de `SMTP_U
 | Rol | Puede |
 |---|---|
 | secretaria, super_admin | crear, aprobar y cancelar envíos; plantillas, bajas, automatizaciones, configuración |
-| tienda | ver; editar el WhatsApp de la tienda |
+| tienda | ver; editar el WhatsApp de la tienda; publicaciones de Instagram y su automatización |
 | tesorero | ver |
 
 ## WhatsApp
@@ -89,6 +89,7 @@ La configuración actual da `instagram_basic` e `instagram_manage_insights`: sir
   - publica con `POST /<IG_ID>/media_publish` (`creation_id`) y guarda el permalink.
 
   Los errores transitorios reintentan con espera de 1, 5, 15, 60 y 240 minutos, como los mails. Los permanentes, o 5 intentos agotados, marcan la publicación como fallida. Un contenedor vencido (24 h) o con error se vuelve a crear. Meta permite 50 publicaciones por API cada 24 h (`content_publishing_limit`); nuestro tope (`config.ig_limite_24h`) es más bajo.
+- **Automatizaciones.** Arma los borradores pendientes de "Nuevo producto" (ver más abajo). Solo crea borradores, nunca publica.
 - **Sincronización diaria** desde las 06:30 de Montevideo. Corre para cada cuenta activa cuyo último sync es anterior a las 06:30 de hoy; si una corrida no llega, la siguiente sigue con las que faltan. Hace esto:
   - actualiza `username`, nombre y foto (la URL de Meta vence);
   - guarda en `ig_media` los últimos 50 posts (sin historias);
@@ -123,12 +124,58 @@ La ve quien tiene `puede_ver` (super_admin, secretaría, tesorero, tienda). Cone
 
 **Sincronizar ahora** (server action `sincronizarInstagramAhora`): corre en el servidor la misma sincronización diaria del cron, solo para la cuenta seleccionada (`sincronizarCuentaAhora` en `instagram-worker.ts`). No pasa por la ruta del cron ni usa `CRON_SECRET`. Actualiza `ultimo_sync_at` y `ultimo_error` y muestra el resultado en un toast. Hace falta en los previews de Vercel, donde los crons no corren.
 
+### Publicaciones `/comunicaciones/instagram/publicaciones`
+
+Migración `20261204150000_instagram_publicaciones.sql`. Es una subpestaña de Instagram (Métricas | Publicaciones) con selector de cuenta si hay más de una. Lee todo de la base.
+
+- **Grupos**: borradores, programadas (aprobadas con fecha futura), en espera, publicadas, fallidas y canceladas. "En espera" no es un estado de la base: es una aprobada cuya hora ya llegó y que el cron todavía no publicó (o `publicando`). Si la publicación está deshabilitada, el badge dice "En espera"; si está habilitada, "En cola" (sale en la próxima corrida).
+- **Vista previa tipo feed** (`instagram-feed.tsx`): imagen 4:5, carrusel con flechas y puntos, caption recortado con "más".
+- **Acciones**: aprobar (ya, o con fecha y hora de Montevideo: `uruguayLocalToISO` de `lib/timezone.ts`), editar el borrador (`editar_ig_publicacion`: imágenes, orden, caption y alt; solo en borrador), cancelar (borrador, aprobada o fallida) y reintentar (fallida). Si la última corrida se cortó mientras publicaba, el diálogo de reintentar avisa que hay que revisar en Instagram que no haya salido.
+- **Publicación deshabilitada**: si `INSTAGRAM_PUBLICACION_HABILITADA` no es `true` o la cuenta no tiene `instagram_content_publish` en `ig_cuentas.permisos`, se puede aprobar igual, pero la pantalla, el diálogo de aprobar y el compositor muestran "Va a quedar en espera: la publicación está deshabilitada" con el motivo (interruptor apagado o falta el permiso).
+- **Permisos**: secretaría, super_admin y tienda crean, aprueban, cancelan y reintentan (`puede_publicar_ig()` en la base, `exigirPublicacionIg()` en las server actions). Tesorería solo ve.
+
+**Nueva publicación** (compositor, `instagram-compositor.tsx`). Siempre se guarda en borrador.
+- *Desde cero*: de 1 a 10 imágenes (2 o más arman un carrusel). El navegador las convierte a JPEG (calidad 0,9, hasta 1440 px de ancho), las recorta por el centro al rango del feed (de 4:5 a 1,91:1) y las sube directo al bucket `instagram` con la sesión del usuario. Se reordenan y se quitan; lo que se quita en esa sesión se borra del bucket. El servidor solo acepta URLs de ese bucket.
+- *Desde la tienda*: se eligen uno o más productos activos (una pieza por producto, hasta 10) y una plantilla de tienda. "Generar vista previa" dibuja las piezas en el servidor y propone caption y alt. El caption lleva nombre, precio (y precio de socio) y el link a la ficha con `utm_source=instagram&utm_medium=organic&utm_campaign=<slug>`. Al guardar se vuelven a dibujar y se suben.
+- *Con plantilla*: plantillas libres, por ejemplo "Partido / evento".
+- Contadores en vivo: caption hasta 2200 caracteres y 30 hashtags (`instagram-caption.ts`). La base aplica el mismo tope con `comunicaciones._hashtags()` y un CHECK.
+- No se guarda sin vista previa: con plantilla, hay que generarla con los datos actuales; al cambiar un dato pide actualizarla.
+
+### Plantillas de imagen (`src/lib/comunicaciones/ig-plantillas/`)
+
+Cada plantilla es un componente con props tipadas más una definición (`definirPlantilla`) y se registra en `index.ts` (`PLANTILLAS_IG`). Cada definición tiene:
+- `tipo`: `producto` (una pieza por producto) o `libre`;
+- `campos` y su `schema` Zod: los campos de texto que muestra la pantalla;
+- `altText` y `caption`: lo que propone;
+- `render`.
+
+Las piezas se dibujan con `next/og` (`ImageResponse`) a 1080×1350 (4:5), en bordó `#730d32`, amarillo `#f7b643`, fondo `#faf8f5` y con el escudo (`public/images/escudo/logo-cs.png`). Se pasan a JPEG con `sharp` (calidad 90, `instagram-piezas.ts`), porque la API de Instagram solo acepta JPEG. Las fuentes (Clash Display y Satoshi) se bajan en TTF de Fontshare y quedan en memoria; si Fontshare no responde, la pieza sale con la fuente de next/og. Las fotos de producto se descargan solo de nuestro Supabase, del sitio o de `/public`, y se pasan a PNG porque Satori no lee WebP.
+
+Hoy hay tres: "Nuevo producto", "Lanzamiento" y "Partido / evento". Para sumar una:
+1. crear `mi-plantilla.tsx` con el componente y su `definirPlantilla`. Satori solo acepta estilos inline, y todo contenedor con más de un hijo necesita `display: "flex"`;
+2. agregarla a `PLANTILLAS_IG`. El compositor la muestra sola.
+
+### Bucket `instagram`
+
+Es público: Meta descarga cada imagen por su URL pública. Acepta solo `image/jpeg`, de hasta 8 MB. Escriben, cambian y borran secretaría, super_admin y tienda (`puede_publicar_ig()`); el listado del bucket también queda para esos roles. Carpetas:
+- `subidas/AAAA-MM/`: las imágenes subidas a mano;
+- `piezas/AAAA-MM/`: las de plantillas;
+- `automatica/AAAA-MM/`: las de la automatización.
+
+### Automatización "Nuevo producto"
+
+Tiene tablas propias, `ig_automatizaciones` y `ig_auto_corridas`, porque `comunicaciones.automatizaciones` está atada a plantillas de mail. Sigue el mismo patrón: nace **apagada** (`activa=false`) y registra **una corrida por producto** (`UNIQUE (clave, ref_id)`). Se configura en `/comunicaciones/configuracion`: un interruptor y la cuenta donde se crean los borradores. La configuran secretaría, super_admin y tienda.
+
+1. El trigger `productos_ig_nuevo_producto` (AFTER INSERT/UPDATE OF activo, stock_actual en `public.productos`) registra una corrida pendiente cuando el producto pasa a estar activo y con stock, y antes no lo estaba. Solo lo hace si la automatización está prendida. El stock de las variantes se suma en `productos.stock_actual`, así que también entra. Si el trigger falla, solo deja un WARNING: nunca corta una venta, compra o ajuste.
+2. El cron de Instagram (cada 10 minutos) toma las pendientes, arma la pieza con la plantilla configurada y la sube. Después `completar_ig_auto_corrida` crea el **borrador** y cierra la corrida en la misma transacción. Si falla, reintenta hasta 5 veces (`fallar_ig_auto_corrida`).
+3. **Nunca publica**: el borrador espera aprobación. "Armar ahora", en Publicaciones, hace lo mismo que el cron, para los previews de Vercel.
+
 ### Datos de demo (solo base local)
 
-`supabase/seed-instagram-demo.sql` crea la cuenta `@clubseminario.demo` con 60 días de métricas y 14 posts, con algunos datos en NULL para ver los "sin dato". **No es una migración** y no se corre en rediseño ni en producción (se niega a correr si la base tiene cuentas reales conectadas).
+`supabase/seed-instagram-demo.sql` crea la cuenta `@clubseminario.demo` con 60 días de métricas y 14 posts, con algunos datos en NULL para ver los "sin dato". También crea 3 publicaciones: un borrador, una aprobada que queda en espera (la cuenta demo no tiene `instagram_content_publish`) y una fallida. **No es una migración** y no se corre en rediseño ni en producción (se niega a correr si la base tiene cuentas reales conectadas). Necesita la migración de publicaciones aplicada.
 
 ```bash
 psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/seed-instagram-demo.sql
 ```
 
-Para sacarla: `DELETE FROM comunicaciones.ig_cuentas WHERE id = '00000000-0000-4000-8000-000000000a01';`
+Para sacarla hay que borrar primero sus publicaciones (el trigger de la cola no deja borrar las que no son borrador): ver el encabezado del archivo.

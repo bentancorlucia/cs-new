@@ -1,6 +1,7 @@
 import "server-only";
 import { createComunicacionesAdminClient, type ComunicacionesAdminClient } from "./server";
 import { publicacionHabilitada } from "./instagram-conexion";
+import { procesarAutomatizacionesIg } from "./instagram-automatizaciones";
 import {
   ErrorMeta,
   METRICAS_CUENTA,
@@ -38,7 +39,9 @@ const ESPERA_ESTADO_MS = 3_000;
  * Corrida del cron de Instagram (cada 10 min):
  *   1. publica lo aprobado, solo si INSTAGRAM_PUBLICACION_HABILITADA=true y
  *      el token de la cuenta tiene instagram_content_publish;
- *   2. una vez por día, desde las 06:30 de Montevideo, sincroniza posts y
+ *   2. arma los borradores de las automatizaciones (p. ej. "Nuevo producto"):
+ *      solo borradores, nunca publica;
+ *   3. una vez por día, desde las 06:30 de Montevideo, sincroniza posts y
  *      métricas de cada cuenta activa (si una corrida no llega, la siguiente
  *      sigue con las cuentas que faltan).
  */
@@ -47,8 +50,12 @@ export async function correrInstagram({ presupuestoMs = 50_000 } = {}) {
   const db = createComunicacionesAdminClient();
   const credenciales = await leerCredenciales(db);
   const publicacion = await publicarAprobadas(db, credenciales, limite);
+  const automatizaciones = await procesarAutomatizacionesIg({ hasta: limite - 30_000 }).catch((e: unknown) => ({
+    borradores: 0,
+    errores: [e instanceof Error ? e.message : String(e)],
+  }));
   const sincronizacion = await sincronizarPendientes(db, credenciales, limite);
-  return { publicacion, sincronizacion };
+  return { publicacion, automatizaciones, sincronizacion };
 }
 
 async function leerCredenciales(db: ComunicacionesAdminClient) {

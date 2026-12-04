@@ -8,10 +8,18 @@
 -- Crea la cuenta @clubseminario.demo (sin token: "Sincronizar ahora" va a
 -- decir que hay que conectarla) con 60 días de métricas de cuenta y 14
 -- posts. Algunos datos quedan en NULL a propósito, como cuando Meta no los
--- informa, para ver los "sin dato". Se puede correr de nuevo: borra y
--- vuelve a crear la demo. Para sacarla:
+-- informa, para ver los "sin dato". También crea 3 publicaciones para ver
+-- /comunicaciones/instagram/publicaciones: un borrador, una aprobada que
+-- queda en espera (la cuenta demo no tiene instagram_content_publish) y una
+-- fallida. Las imágenes son las del sitio público (https, como exige la base).
+-- Se puede correr de nuevo: borra y vuelve a crear la demo. Para sacarla:
 --
+--   BEGIN;
+--   ALTER TABLE comunicaciones.ig_publicaciones DISABLE TRIGGER ig_publicaciones_valida;
+--   DELETE FROM comunicaciones.ig_publicaciones WHERE cuenta_id = '00000000-0000-4000-8000-000000000a01';
+--   ALTER TABLE comunicaciones.ig_publicaciones ENABLE TRIGGER ig_publicaciones_valida;
 --   DELETE FROM comunicaciones.ig_cuentas WHERE id = '00000000-0000-4000-8000-000000000a01';
+--   COMMIT;
 -- ============================================================
 
 BEGIN;
@@ -24,6 +32,12 @@ BEGIN
   END IF;
 END $$;
 
+-- Las publicaciones no aprobadas no se borran (trigger de la cola) y la
+-- cuenta no se borra con publicaciones (ON DELETE RESTRICT): para la demo
+-- se apaga el trigger solo dentro de esta transacción.
+ALTER TABLE comunicaciones.ig_publicaciones DISABLE TRIGGER ig_publicaciones_valida;
+DELETE FROM comunicaciones.ig_publicaciones WHERE cuenta_id = '00000000-0000-4000-8000-000000000a01';
+ALTER TABLE comunicaciones.ig_publicaciones ENABLE TRIGGER ig_publicaciones_valida;
 DELETE FROM comunicaciones.ig_cuentas WHERE id = '00000000-0000-4000-8000-000000000a01';
 
 INSERT INTO comunicaciones.ig_cuentas (id, ig_user_id, username, nombre, foto_url, activa, conectada_at,
@@ -105,5 +119,27 @@ FROM (
          1 - exp(-(edad + 1) / 2.5) AS crec
   FROM fotos
 ) x;
+
+-- Publicaciones de demo (la cola): borrador, aprobada en espera y fallida.
+INSERT INTO comunicaciones.ig_publicaciones (id, cuenta_id, tipo, caption, imagenes, alt_text, origen, plantilla, estado,
+                                             programada_para, aprobado_at, intentos, error, created_at)
+VALUES
+  ('00000000-0000-4000-8000-000000000b01', '00000000-0000-4000-8000-000000000a01', 'imagen',
+   E'¡Arrancan las inscripciones de hockey 2027! 🏑\nEntrenamientos de lunes a jueves en la cancha del club.\n\nMás info en secretaría. #ClubSeminario #Hockey',
+   ARRAY['https://www.clubseminario.com.uy/images/deportes/Hockey.jpg'],
+   'Jugadoras de hockey del club en la cancha', 'manual', NULL, 'borrador',
+   NULL, NULL, 0, NULL, now() - interval '2 hours'),
+  ('00000000-0000-4000-8000-000000000b02', '00000000-0000-4000-8000-000000000a01', 'carrusel',
+   E'Fin de semana a puro deporte 💪\nRugby y fútbol femenino dejaron todo en la cancha. ¡Gracias por alentar!\n\n#ClubSeminario #Rugby #FútbolFemenino',
+   ARRAY['https://www.clubseminario.com.uy/images/deportes/Rugby.jpg',
+         'https://www.clubseminario.com.uy/images/deportes/futbol-femenino.jpg'],
+   'Plantel de rugby abrazado antes del partido y jugadoras de fútbol femenino', 'manual', NULL, 'aprobada',
+   now() - interval '1 hour', now() - interval '3 hours', 0, NULL, now() - interval '1 day'),
+  ('00000000-0000-4000-8000-000000000b03', '00000000-0000-4000-8000-000000000a01', 'imagen',
+   E'Corredores del Seminario en la 10K de Montevideo 🏃\n#ClubSeminario #Corredores',
+   ARRAY['https://www.clubseminario.com.uy/images/deportes/Corredores.jpg'],
+   'Grupo de corredores del club en la largada', 'manual', NULL, 'fallida',
+   now() - interval '2 days', now() - interval '2 days', 5,
+   'Meta no pudo descargar la imagen (demo): revisá que la URL sea pública y JPEG', now() - interval '3 days');
 
 COMMIT;

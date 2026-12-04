@@ -227,6 +227,113 @@ export type Database = {
           },
         ]
       }
+      ig_auto_corridas: {
+        Row: {
+          clave: string
+          created_at: string
+          cuenta_id: string
+          error: string | null
+          estado: string
+          id: number
+          intentos: number
+          procesada_at: string | null
+          publicacion_id: string | null
+          ref_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          clave: string
+          created_at?: string
+          cuenta_id: string
+          error?: string | null
+          estado?: string
+          id?: never
+          intentos?: number
+          procesada_at?: string | null
+          publicacion_id?: string | null
+          ref_id: string
+        }
+        Update: {
+          clave?: string
+          created_at?: string
+          cuenta_id?: string
+          error?: string | null
+          estado?: string
+          id?: never
+          intentos?: number
+          procesada_at?: string | null
+          publicacion_id?: string | null
+          ref_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ig_auto_corridas_clave_fkey"
+            columns: ["clave"]
+            isOneToOne: false
+            referencedRelation: "ig_automatizaciones"
+            referencedColumns: ["clave"]
+          },
+          {
+            foreignKeyName: "ig_auto_corridas_cuenta_id_fkey"
+            columns: ["cuenta_id"]
+            isOneToOne: false
+            referencedRelation: "ig_cuentas"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ig_auto_corridas_publicacion_id_fkey"
+            columns: ["publicacion_id"]
+            isOneToOne: false
+            referencedRelation: "ig_publicaciones"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      ig_automatizaciones: {
+        Row: {
+          activa: boolean
+          clave: string
+          cuenta_id: string | null
+          descripcion: string | null
+          nombre: string
+          parametros: NonNullable<Json>
+          plantilla: string
+          updated_at: string
+          updated_by: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          activa?: boolean
+          clave: string
+          cuenta_id?: string | null
+          descripcion?: string | null
+          nombre: string
+          parametros?: NonNullable<Json>
+          plantilla: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          activa?: boolean
+          clave?: string
+          cuenta_id?: string | null
+          descripcion?: string | null
+          nombre?: string
+          parametros?: NonNullable<Json>
+          plantilla?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ig_automatizaciones_cuenta_id_fkey"
+            columns: ["cuenta_id"]
+            isOneToOne: false
+            referencedRelation: "ig_cuentas"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       ig_credenciales: {
         Row: {
           access_token: string
@@ -837,6 +944,7 @@ export type Database = {
         Returns: undefined
       }
       _exigir_servidor: { Args: Record<PropertyKey, never>; Returns: undefined }
+      _hashtags: { Args: { p_texto: string }; Returns: number }
       _urls_publicas: { Args: { p_urls: string[] }; Returns: boolean }
       aprobar_envio: {
         Args: { p_envio: string; p_programado_para?: string }
@@ -860,6 +968,15 @@ export type Database = {
       cancelar_ig_publicacion: {
         Args: { p_publicacion: string }
         Returns: undefined
+      }
+      completar_ig_auto_corrida: {
+        Args: {
+          p_alt_text?: string
+          p_caption: string
+          p_corrida: number
+          p_imagenes: string[]
+        }
+        Returns: string
       }
       conectar_ig_cuenta: {
         Args: {
@@ -913,6 +1030,16 @@ export type Database = {
         Returns: string
       }
       desconectar_ig_cuenta: { Args: { p_cuenta: string }; Returns: undefined }
+      editar_ig_publicacion: {
+        Args: {
+          p_alt_text?: string
+          p_caption: string
+          p_imagenes: string[]
+          p_publicacion: string
+          p_tipo: string
+        }
+        Returns: undefined
+      }
       encolar_transaccional: {
         Args: {
           p_asunto: string
@@ -926,6 +1053,10 @@ export type Database = {
           p_variables?: Json
         }
         Returns: string
+      }
+      fallar_ig_auto_corrida: {
+        Args: { p_corrida: number; p_error: string }
+        Returns: undefined
       }
       omitir_mensaje: {
         Args: { p_mensaje: string; p_motivo: string }
