@@ -46,7 +46,7 @@ const AVISOS: Record<string, { tipo: "ok" | "error"; texto: string }> = {
   permiso: { tipo: "error", texto: "Solo secretaría puede conectar cuentas de Instagram" },
   config: { tipo: "error", texto: "Falta configurar la app de Meta en el servidor" },
   token: { tipo: "error", texto: "Meta devolvió un acceso inválido. Probá de nuevo." },
-  sin_instagram_basic: { tipo: "error", texto: "No se concedió el permiso para leer la cuenta de Instagram" },
+  sin_permisos: { tipo: "error", texto: "No se concedieron los permisos para leer la cuenta de Instagram y sus métricas" },
   sin_cuentas: { tipo: "error", texto: "No se eligió ninguna cuenta de Instagram al conectar" },
   meta: { tipo: "error", texto: "Meta devolvió un error al conectar. Probá de nuevo en unos minutos." },
   base: { tipo: "error", texto: "No se pudo guardar la cuenta conectada" },

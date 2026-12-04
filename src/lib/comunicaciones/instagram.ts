@@ -25,6 +25,13 @@ const TIMEOUT_MS = 20_000;
 
 export const PERMISO_PUBLICAR = "instagram_content_publish";
 
+/**
+ * Permisos sin los que no sirve conectar: leer la cuenta y sus métricas.
+ * Los nombres son los de Facebook Login for Business (no los
+ * instagram_business_* del login con Instagram).
+ */
+export const PERMISOS_REQUERIDOS = ["instagram_basic", "instagram_manage_insights"] as const;
+
 // ------------------------------------------------------------
 // Errores
 // ------------------------------------------------------------
@@ -344,16 +351,24 @@ export async function depurarToken({
       is_valid?: boolean;
       user_id?: string;
       scopes?: string[];
+      granular_scopes?: { scope?: string; target_ids?: (string | number)[] | null }[];
       expires_at?: number;
     };
   }>("GET", "debug_token", { autorizacion: `${appId}|${appSecret}`, params: { input_token: token } });
   const d = r.data ?? {};
+  // Los permisos pueden venir en scopes (string[]) o en granular_scopes
+  // ({ scope, target_ids? }[]); la doc no garantiza que estén en los dos.
+  const permisos = new Set<string>();
+  for (const s of Array.isArray(d.scopes) ? d.scopes : []) if (typeof s === "string" && s) permisos.add(s);
+  for (const g of Array.isArray(d.granular_scopes) ? d.granular_scopes : []) {
+    if (typeof g?.scope === "string" && g.scope) permisos.add(g.scope);
+  }
   return {
     valido: d.is_valid === true,
     appId: d.app_id ?? null,
     tipo: d.type ?? null,
     userId: d.user_id ?? null,
-    permisos: Array.isArray(d.scopes) ? d.scopes : [],
+    permisos: [...permisos].sort(),
     expiraAt: typeof d.expires_at === "number" && d.expires_at > 0 ? new Date(d.expires_at * 1000) : null,
   };
 }

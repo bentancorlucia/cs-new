@@ -3,6 +3,7 @@ import { getCurrentUser, getUserRoles } from "@/lib/supabase/roles";
 import { createComunicacionesAdminClient } from "@/lib/comunicaciones/server";
 import {
   ErrorMeta,
+  PERMISOS_REQUERIDOS,
   canjearCodigo,
   cuentasAsignadas,
   depurarToken,
@@ -51,7 +52,13 @@ export async function GET(request: NextRequest) {
 
     const info = await depurarToken({ appId: meta.appId, appSecret: meta.appSecret, token: accessToken });
     if (!info.valido || info.appId !== meta.appId) return volver("token");
-    if (!info.permisos.includes("instagram_basic")) return volver("sin_instagram_basic");
+    // TEMPORAL (diagnóstico de permisos): solo nombres de permisos, nunca el token.
+    console.info("[instagram] callback scopes:", info.tipo, JSON.stringify(info.permisos));
+    const faltan = PERMISOS_REQUERIDOS.filter((p) => !info.permisos.includes(p));
+    if (faltan.length > 0) {
+      console.error("[instagram] callback: faltan permisos", JSON.stringify(faltan));
+      return volver("sin_permisos");
+    }
 
     const asignadas = await cuentasAsignadas(accessToken);
     if (asignadas.length === 0) return volver("sin_cuentas");

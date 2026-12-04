@@ -66,7 +66,7 @@ export type AvisoInstagram =
   | "permiso"
   | "config"
   | "token"
-  | "sin_instagram_basic"
+  | "sin_permisos"
   | "sin_cuentas"
   | "meta"
   | "base";
