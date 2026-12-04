@@ -56,6 +56,9 @@ import {
   Settings,
   ClipboardCheck,
   Trophy,
+  Instagram,
+  LayoutGrid,
+  Sparkles,
 } from "lucide-react";
 import { useRoles } from "@/hooks/use-roles";
 import { RoleSwitcher } from "@/components/layout/role-switcher";
@@ -115,6 +118,15 @@ const NAV_SECTIONS: NavSection[] = [
       { href: "/admin/compras", label: "Compras y pagos", icon: ShoppingCart },
       { href: "/admin/stock", label: "Stock valorizado", icon: BarChart3, roles: ["tesorero"] },
       { href: "/admin/pos/caja", label: "Caja del POS", icon: Wallet, roles: ["tesorero"] },
+    ],
+  },
+  {
+    title: "Tienda · Instagram",
+    requiredRoles: ["super_admin", "secretaria", "tesorero", "tienda"],
+    items: [
+      { href: "/instagram", label: "Métricas", icon: Instagram, exact: true },
+      { href: "/instagram/publicaciones", label: "Publicaciones", icon: LayoutGrid },
+      { href: "/instagram/automatizacion", label: "Automatización", icon: Sparkles },
     ],
   },
   {

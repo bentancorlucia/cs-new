@@ -19,7 +19,7 @@ export async function desconectarCuentaInstagram(cuentaId: string): Promise<Resu
     const db = await createComunicacionesClient();
     const { error } = await db.rpc("desconectar_ig_cuenta", { p_cuenta: id });
     if (error) return { ok: false, error: mensajeError(error) };
-    revalidatePath("/comunicaciones/instagram");
+    revalidatePath("/instagram");
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e instanceof z.ZodError ? e.issues[0]?.message ?? "Datos inválidos" : e instanceof Error ? e.message : "Error inesperado" };
@@ -40,7 +40,7 @@ export async function sincronizarInstagramAhora(cuentaId: string): Promise<Resul
     await exigirGestionComunicaciones();
     const id = z.uuid("Cuenta inválida").parse(cuentaId);
     const r = await sincronizarCuentaAhora(id);
-    revalidatePath("/comunicaciones/instagram");
+    revalidatePath("/instagram");
     // Con error parcial igual se guardó lo que se pudo; el error queda en ultimo_error.
     if (r.error && r.posts === 0 && r.diasCuenta === 0) return { ok: false, error: r.error };
     return { ok: true, posts: r.posts, metricasPosts: r.metricasPosts, diasCuenta: r.diasCuenta, aviso: r.error };

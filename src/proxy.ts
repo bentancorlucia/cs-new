@@ -50,6 +50,7 @@ const PROTECTED_ROUTES: Record<string, string[]> = {
   "/cuotas": ["super_admin", "tesorero", "secretaria", "comision_fiscal"],
   "/disciplina": ["super_admin", "representante_disciplina", "secretaria", "tesorero", "comision_fiscal"],
   "/comunicaciones": ["super_admin", "secretaria", "tesorero", "tienda"],
+  "/instagram": ["super_admin", "secretaria", "tesorero", "tienda"],
   "/contabilidad": ["super_admin", "tesorero", "comision_fiscal"],
   "/eventos/crear": ["super_admin", "eventos"],
   "/eventos/entradas": ["super_admin", "eventos"],

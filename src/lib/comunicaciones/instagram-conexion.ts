@@ -8,7 +8,7 @@ import { ROLES_GESTION } from "./server";
  * la app desde el entorno y el `state` firmado del login.
  */
 
-export const RUTA_INSTAGRAM = "/comunicaciones/instagram";
+export const RUTA_INSTAGRAM = "/instagram";
 export const COOKIE_STATE = "ig_oauth_state";
 const VIGENCIA_STATE_MS = 15 * 60 * 1000;
 

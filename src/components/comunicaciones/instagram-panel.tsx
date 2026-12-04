@@ -23,7 +23,7 @@ import { cn } from "@/lib/utils";
 import { easeSmooth, fadeInUp } from "@/lib/motion";
 import { PERIODOS, fechaCorta, fechaLarga, type Periodo } from "@/lib/comunicaciones/instagram-periodo";
 import type { MetricasInstagram, Total } from "@/lib/comunicaciones/instagram-metricas";
-import { desconectarCuentaInstagram, sincronizarInstagramAhora } from "@/app/(dashboard)/comunicaciones/instagram/actions";
+import { desconectarCuentaInstagram, sincronizarInstagramAhora } from "@/app/(dashboard)/instagram/actions";
 import { Aviso, Boton, DialogoAccion, EncabezadoPagina, Filtros, NumeroAnimado, Panel, Vacio, pill } from "./ui";
 import { GraficoInstagram } from "./instagram-grafico";
 import { PostsInstagram } from "./instagram-posts";

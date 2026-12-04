@@ -54,7 +54,7 @@ El número de la tienda y sus mensajes predefinidos (`pedido_listo`, `consulta`)
 
 ## Instagram
 
-Schema `comunicaciones` (migración `20261204043251_instagram.sql`, tests en `supabase/tests/instagram.test.sql`). Pantalla: `/comunicaciones/instagram`.
+Schema `comunicaciones` (migración `20261204043251_instagram.sql`, tests en `supabase/tests/instagram.test.sql`). Pantallas: `/instagram` (sección **Tienda · Instagram** del sidebar, debajo de Compras y proveedores).
 
 ### Login: Instagram API with Facebook Login for Business
 
@@ -111,7 +111,9 @@ La configuración actual da `instagram_basic` e `instagram_manage_insights`: sir
 
 El `state` del login se firma con `COMUNICACIONES_SECRET` (o `CRON_SECRET` si falta): tiene que estar cargada en el entorno donde se conecta. En un preview de Vercel, `META_REDIRECT_URI` tiene que ser la URL del preview (`https://<preview>/api/instagram/callback`) y estar también entre las URI de redirección válidas de la app de Meta.
 
-### Pantalla `/comunicaciones/instagram`
+### Pantalla `/instagram`
+
+Vive en la sección **Tienda · Instagram** del sidebar (Métricas | Publicaciones | Automatización), debajo de Compras y proveedores; ya no es una pestaña de Comunicaciones.
 
 La ve quien tiene `puede_ver` (super_admin, secretaría, tesorero, tienda). Conectar, desconectar y "Sincronizar ahora" son solo de secretaría y super_admin. La página lee todo de la base: nunca llama a Meta.
 
@@ -124,9 +126,9 @@ La ve quien tiene `puede_ver` (super_admin, secretaría, tesorero, tienda). Cone
 
 **Sincronizar ahora** (server action `sincronizarInstagramAhora`): corre en el servidor la misma sincronización diaria del cron, solo para la cuenta seleccionada (`sincronizarCuentaAhora` en `instagram-worker.ts`). No pasa por la ruta del cron ni usa `CRON_SECRET`. Actualiza `ultimo_sync_at` y `ultimo_error` y muestra el resultado en un toast. Hace falta en los previews de Vercel, donde los crons no corren.
 
-### Publicaciones `/comunicaciones/instagram/publicaciones`
+### Publicaciones `/instagram/publicaciones`
 
-Migración `20261204200116_instagram_publicaciones.sql`. Es una subpestaña de Instagram (Métricas | Publicaciones) con selector de cuenta si hay más de una. Lee todo de la base.
+Migración `20261204200116_instagram_publicaciones.sql`. Es una subpestaña de Instagram (Métricas | Publicaciones | Automatización) con selector de cuenta si hay más de una. Lee todo de la base.
 
 - **Grupos**: borradores, programadas (aprobadas con fecha futura), en espera, publicadas, fallidas y canceladas. "En espera" no es un estado de la base: es una aprobada cuya hora ya llegó y que el cron todavía no publicó (o `publicando`). Si la publicación está deshabilitada, el badge dice "En espera"; si está habilitada, "En cola" (sale en la próxima corrida).
 - **Vista previa tipo feed** (`instagram-feed.tsx`): imagen 4:5, carrusel con flechas y puntos, caption recortado con "más".
@@ -164,7 +166,7 @@ Es público: Meta descarga cada imagen por su URL pública. Acepta solo `image/j
 
 ### Automatización "Nuevo producto"
 
-Tiene tablas propias, `ig_automatizaciones` y `ig_auto_corridas`, porque `comunicaciones.automatizaciones` está atada a plantillas de mail. Sigue el mismo patrón: nace **apagada** (`activa=false`) y registra **una corrida por producto** (`UNIQUE (clave, ref_id)`). Se configura en `/comunicaciones/configuracion`: un interruptor y la cuenta donde se crean los borradores. La configuran secretaría, super_admin y tienda.
+Tiene tablas propias, `ig_automatizaciones` y `ig_auto_corridas`, porque `comunicaciones.automatizaciones` está atada a plantillas de mail. Sigue el mismo patrón: nace **apagada** (`activa=false`) y registra **una corrida por producto** (`UNIQUE (clave, ref_id)`). Se configura en `/instagram/automatizacion`: un interruptor y la cuenta donde se crean los borradores. La configuran secretaría, super_admin y tienda.
 
 1. El trigger `productos_ig_nuevo_producto` (AFTER INSERT/UPDATE OF activo, stock_actual en `public.productos`) registra una corrida pendiente cuando el producto pasa a estar activo y con stock, y antes no lo estaba. Solo lo hace si la automatización está prendida. El stock de las variantes se suma en `productos.stock_actual`, así que también entra. Si el trigger falla, solo deja un WARNING: nunca corta una venta, compra o ajuste.
 2. El cron de Instagram (cada 10 minutos) toma las pendientes, arma la pieza con la plantilla configurada y la sube. Después `completar_ig_auto_corrida` crea el **borrador** y cierra la corrida en la misma transacción. Si falla, reintenta hasta 5 veces (`fallar_ig_auto_corrida`).

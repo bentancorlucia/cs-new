@@ -26,21 +26,18 @@ export function Configuracion({
   puedeGestionar,
   puedeWhatsApp,
   smtp,
-  extra,
 }: {
   config: ConfigComunicaciones | null;
   puedeGestionar: boolean;
   puedeWhatsApp: boolean;
   smtp: boolean;
-  /** Paneles de otras áreas (p. ej. la automatización de Instagram). */
-  extra?: React.ReactNode;
 }) {
   return (
     <div className="space-y-5">
       <EncabezadoPagina
         eyebrow="Comunicaciones"
         titulo="Configuración"
-        descripcion="Con qué nombre y dirección salen los correos, cuántos por hora, el WhatsApp de la tienda y la automatización de Instagram."
+        descripcion="Con qué nombre y dirección salen los correos, cuántos por hora y el WhatsApp de la tienda."
       />
       {!config ? (
         <Aviso tono="error" titulo="No se encontró la configuración de comunicaciones" />
@@ -55,7 +52,6 @@ export function Configuracion({
           )}
           <PanelWhatsApp config={config} editable={puedeWhatsApp} />
           {(puedeGestionar || !puedeWhatsApp) && <PanelMolde config={config} editable={puedeGestionar} />}
-          {extra}
         </div>
       )}
     </div>

@@ -12,7 +12,7 @@ import { armarPiezas, leerProductosTienda, prefijoPublicoIg, subirJpeg, BUCKET_I
 import { plantillaIg } from "@/lib/comunicaciones/ig-plantillas";
 import { procesarAutomatizacionesIg } from "@/lib/comunicaciones/instagram-automatizaciones";
 
-const RUTA = "/comunicaciones/instagram/publicaciones";
+const RUTA = "/instagram/publicaciones";
 
 export type Resultado = { ok: true } | { ok: false; error: string };
 export type ResultadoCon<T> = { ok: true; data: T } | { ok: false; error: string };
@@ -298,7 +298,7 @@ export async function configurarAutomatizacionIg(input: z.input<typeof esquemaAu
       .select("clave");
     if (error) return { ok: false, error: mensajeError(error) };
     if (!data?.length) return { ok: false, error: "No tenés permiso para cambiar esta automatización" };
-    revalidatePath("/comunicaciones/configuracion");
+    revalidatePath("/instagram/automatizacion");
     revalidatePath(RUTA);
     return { ok: true };
   } catch (e) {

@@ -8,7 +8,7 @@ import { ExternalLink, Instagram, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { formatUruguayFechaHora } from "@/lib/timezone";
-import { configurarAutomatizacionIg } from "@/app/(dashboard)/comunicaciones/instagram/publicaciones/actions";
+import { configurarAutomatizacionIg } from "@/app/(dashboard)/instagram/publicaciones/actions";
 import { Aviso, Boton, Campo, Panel, claseControl, pill } from "./ui";
 
 export type AutomatizacionIg = {
@@ -83,7 +83,7 @@ export function PanelAutomatizacionIg({
                 <p className="max-w-xl text-sm text-muted-foreground">{automatizacion.descripcion}</p>
                 <p className="text-xs text-muted-foreground">
                   Una vez por producto. Nunca publica: el borrador espera aprobación en{" "}
-                  <Link href="/comunicaciones/instagram/publicaciones" className="font-medium text-bordo-800 hover:underline">
+                  <Link href="/instagram/publicaciones" className="font-medium text-bordo-800 hover:underline">
                     Publicaciones
                   </Link>
                   .
@@ -168,7 +168,7 @@ export function PanelAutomatizacionIg({
                 </ul>
               )}
               <Link
-                href="/comunicaciones/instagram/publicaciones"
+                href="/instagram/publicaciones"
                 className="inline-flex items-center gap-1 text-xs font-medium text-bordo-800 hover:underline"
               >
                 Ver borradores <ExternalLink className="size-3" />

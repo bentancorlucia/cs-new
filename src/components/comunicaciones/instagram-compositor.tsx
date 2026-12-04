@@ -37,7 +37,7 @@ import {
   crearPublicacion,
   editarPublicacion,
   vistaPreviaPlantilla,
-} from "@/app/(dashboard)/comunicaciones/instagram/publicaciones/actions";
+} from "@/app/(dashboard)/instagram/publicaciones/actions";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Boton, Campo, claseControl, claseEtiqueta } from "./ui";
 import { VistaFeed } from "./instagram-feed";

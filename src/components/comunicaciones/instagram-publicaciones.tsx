@@ -37,7 +37,7 @@ import {
   cancelarPublicacion,
   procesarAutomatizacionesAhora,
   reintentarPublicacion,
-} from "@/app/(dashboard)/comunicaciones/instagram/publicaciones/actions";
+} from "@/app/(dashboard)/instagram/publicaciones/actions";
 import { Aviso, Boton, Campo, DialogoAccion, EncabezadoPagina, Filtros, Vacio, claseControl, pill } from "./ui";
 import { VistaFeed } from "./instagram-feed";
 import { CompositorInstagram } from "./instagram-compositor";
@@ -287,7 +287,7 @@ export function InstagramPublicaciones({
                 )}
                 {puedePublicar && (
                   <Link
-                    href="/comunicaciones/configuracion#instagram"
+                    href="/instagram/automatizacion"
                     className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-bordo-800 transition-colors hover:bg-bordo-50"
                   >
                     <Settings className="size-3.5" />

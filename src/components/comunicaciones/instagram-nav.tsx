@@ -3,15 +3,16 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion } from "framer-motion";
-import { BarChart3, LayoutGrid } from "lucide-react";
+import { BarChart3, LayoutGrid, Sparkles } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const SUBTABS = [
-  { href: "/comunicaciones/instagram", etiqueta: "Métricas", icono: BarChart3, exacto: true },
-  { href: "/comunicaciones/instagram/publicaciones", etiqueta: "Publicaciones", icono: LayoutGrid },
+  { href: "/instagram", etiqueta: "Métricas", icono: BarChart3, exacto: true },
+  { href: "/instagram/publicaciones", etiqueta: "Publicaciones", icono: LayoutGrid },
+  { href: "/instagram/automatizacion", etiqueta: "Automatización", icono: Sparkles },
 ];
 
-/** Subpestañas de Instagram: métricas y publicaciones. */
+/** Subpestañas de Instagram: métricas, publicaciones y automatización. */
 export function NavInstagram() {
   const pathname = usePathname();
   return (
