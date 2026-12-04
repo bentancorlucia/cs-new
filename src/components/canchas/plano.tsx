@@ -33,17 +33,41 @@ const Z_PISO = -5;
 const GROSOR = 6.5;
 const ALTURA = { base: 0, hover: 7, elegida: 14 };
 const CANTO_PISO = 4;
+/** Subsuelo: cuánto más abajo se dibuja en 3D (vista "explotada", para que se vea entero),
+ * su placa y su margen alrededor de lo que contiene; en 2D va debajo del plano, a HUECO. */
+const SUBSUELO = { prof: 270, placa: 4, margen: 10, tope: 30, hueco: 24 };
 
 const resorte = { type: "spring" as const, stiffness: 260, damping: 26 };
 const sinAnimar = { duration: 0 };
 
+interface Rect {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+/** Rectángulo (con margen) que ocupan los elementos del subsuelo; null si no hay. */
+function rectSubsuelo(elementos: ElementoPlano[]): Rect | null {
+  const abajo = elementos.filter((e) => (e.nivel ?? 0) < 0);
+  if (abajo.length === 0) return null;
+  const m = SUBSUELO.margen;
+  return {
+    x0: Math.min(...abajo.map((e) => e.x)) - m,
+    y0: Math.min(...abajo.map((e) => e.y)) - m,
+    x1: Math.max(...abajo.map((e) => e.x + e.w)) + m,
+    y1: Math.max(...abajo.map((e) => e.y + e.h)) + m,
+  };
+}
+
 /**
  * Escala y desplazamiento del piso inclinado para que entre entero (con las
- * esquinas cercanas agrandadas por la perspectiva y los aros arriba), y la
- * proporción del recuadro que lo aprovecha a lo ancho. Puro: depende solo
- * del tamaño del plano.
+ * esquinas cercanas agrandadas por la perspectiva, los aros arriba y el
+ * subsuelo abajo), la proporción del recuadro que lo aprovecha a lo ancho, y
+ * el encuadre 2D (con el subsuelo debajo del plano). Puro: depende solo del
+ * tamaño del plano y de dónde está el subsuelo.
  */
-function encuadre(w: number, h: number) {
+function encuadre(w: number, h: number, sub: Rect | null) {
   const { rotateX, rotateZ, perspectiva: P, origenY, piso: F, margen: m } = VISTA;
   const rad = (d: number) => (d * Math.PI) / 180;
   const [cz, sz, cx, sx] = [Math.cos(rad(rotateZ)), Math.sin(rad(rotateZ)), Math.cos(rad(rotateX)), Math.sin(rad(rotateX))];
@@ -51,30 +75,35 @@ function encuadre(w: number, h: number) {
   const fh = (F * h) / w;
   const un = F / w;
 
-  // Caja proyectada (en anchos de recuadro) del piso con su volumen.
+  const puntos: [number, number, number][] = [];
+  for (const x of [0, w]) for (const y of [0, h]) for (const z of [Z_PISO, Z_TOPE]) puntos.push([x, y, z]);
+  if (sub)
+    for (const x of [sub.x0, sub.x1])
+      for (const y of [sub.y0, sub.y1])
+        for (const z of [-SUBSUELO.prof - SUBSUELO.placa, -SUBSUELO.prof + SUBSUELO.tope]) puntos.push([x, y, z]);
+
+  // Caja proyectada (en anchos de recuadro) de todo el volumen.
   function caja(A: number, s: number, tx: number, ty: number) {
     let [x0, x1, y0, y1] = [Infinity, -Infinity, Infinity, -Infinity];
-    for (const ex of [-1, 1])
-      for (const ey of [-1, 1])
-        for (const zz of [Z_PISO, Z_TOPE]) {
-          const x = (ex * fw) / 2;
-          const y = (ey * fh) / 2;
-          const z = zz * un * s;
-          const rx = x * cz - y * sz;
-          const ry = x * sz + y * cz;
-          const py = ry * cx - z * sx;
-          const pz = ry * sx + z * cx;
-          const f = P / (P - pz);
-          const X = 0.5 + (tx + s * rx) * f;
-          const oy = A * origenY;
-          const Y = oy + (A / 2 + ty + s * py - oy) * f;
-          [x0, x1, y0, y1] = [Math.min(x0, X), Math.max(x1, X), Math.min(y0, Y), Math.max(y1, Y)];
-        }
+    for (const [px, py, pz] of puntos) {
+      const x = (px - w / 2) * un;
+      const y = (py - h / 2) * un;
+      const z = pz * un * s;
+      const rx = x * cz - y * sz;
+      const ry = x * sz + y * cz;
+      const py2 = ry * cx - z * sx;
+      const pz2 = ry * sx + z * cx;
+      const f = P / (P - pz2);
+      const X = 0.5 + (tx + s * rx) * f;
+      const oy = A * origenY;
+      const Y = oy + (A / 2 + ty + s * py2 - oy) * f;
+      [x0, x1, y0, y1] = [Math.min(x0, X), Math.max(x1, X), Math.min(y0, Y), Math.max(y1, Y)];
+    }
     return { x0, x1, y0, y1 };
   }
 
   function ajustar(A: number) {
-    let [lo, hi, tx, ty] = [0.2, 1.6, 0, 0];
+    let [lo, hi, tx, ty] = [0.1, 1.6, 0, 0];
     for (let i = 0; i < 26; i++) {
       const s = (lo + hi) / 2;
       [tx, ty] = [0, 0];
@@ -90,21 +119,26 @@ function encuadre(w: number, h: number) {
     return { s: lo, tx, ty, ancho: caja(A, lo, tx, ty) };
   }
 
+  // 2D: el subsuelo va debajo del plano.
+  const desplazamiento = sub ? h - sub.y0 + SUBSUELO.hueco : 0;
+  const alto2D = sub ? Math.max(h, sub.y1 + desplazamiento) : h;
+
   // El recuadro más bajo en el que el 3D ya llena el ancho (y que entra el 2D).
-  let A = Math.max((h / w) * 1.05, fh * 0.97 + 2 * m);
+  let A = Math.max((h / w) * 1.05, alto2D * un * 0.97 + 2 * m);
   let r = ajustar(A);
-  while (r.ancho.x1 - r.ancho.x0 < 1 - 2 * m - 0.004 && A < (h / w) * 1.8) {
+  while (r.ancho.x1 - r.ancho.x0 < 1 - 2 * m - 0.004 && A < (h / w) * 2.2) {
     A += 0.01;
     r = ajustar(A);
   }
+  const s2 = Math.min(0.97, (A - 2 * m) / (alto2D * un));
   return {
     aspecto: 1 / A,
     escala: r.s,
+    desplazamiento,
     inclinado: { rotateX, rotateZ, scale: r.s, x: `${(r.tx / fw) * 100}%`, y: `${(r.ty / fh) * 100}%` },
+    plano2d: { rotateX: 0, rotateZ: 0, scale: s2, x: "0%", y: `${(-((alto2D - h) / 2) * s2 * 100) / h}%` },
   };
 }
-
-const PLANO_2D = { rotateX: 0, rotateZ: 0, scale: 0.97, x: "0%", y: "0%" };
 
 export interface PlanoProps {
   plano: Plano;
@@ -135,7 +169,8 @@ export function PlanoSede({
 }: PlanoProps) {
   const { w, h } = tamanoPlano(plano);
   const tresD = modo3d && !reducido;
-  const camara = useMemo(() => encuadre(w, h), [w, h]);
+  const sub = useMemo(() => rectSubsuelo(plano.elementos), [plano.elementos]);
+  const camara = useMemo(() => encuadre(w, h, sub), [w, h, sub]);
   const marco = useRef<HTMLDivElement>(null);
   const [ancho, setAncho] = useState(0);
   useLayoutEffect(() => {
@@ -157,9 +192,59 @@ export function PlanoSede({
   const porCodigo = new Map(canchas.map((c) => [c.codigo, c]));
   const enPlano = plano.elementos
     .filter((e) => e.tipo === "cancha" && e.codigo && porCodigo.has(e.codigo))
-    .sort((a, b) => a.x - b.x || a.y - b.y);
+    .sort((a, b) => (b.nivel ?? 0) - (a.nivel ?? 0) || a.x - b.x || a.y - b.y);
 
-  // Flechas: moverse entre canchas de izquierda a derecha.
+  const arriba = plano.elementos.filter((e) => (e.nivel ?? 0) >= 0);
+  const abajo = plano.elementos.filter((e) => (e.nivel ?? 0) < 0);
+
+  function dibujar(el: ElementoPlano, key: string) {
+    if (el.tipo === "zona") return <Zona key={key} el={el} w={w} h={h} u={u} tresD={tresD} transicion={transicion} />;
+    if (el.tipo === "etiqueta") return <Etiqueta key={key} el={el} w={w} h={h} />;
+    if (el.tipo === "escalera")
+      return (el.nivel ?? 0) < 0 ? (
+        <EscaleraLlegada key={key} el={el} w={w} h={h} up={up} u={u} tresD={tresD} reducido={reducido} />
+      ) : (
+        <BocaEscalera key={key} el={el} w={w} h={h} up={up} u={u} tresD={tresD} reducido={reducido} />
+      );
+    const cancha = el.codigo ? porCodigo.get(el.codigo) : undefined;
+    if (!cancha) return <Hueco key={key} el={el} w={w} h={h} />;
+    const estado = estados.get(cancha.id) ?? ({ tipo: "cerrado", motivo: "" } as EstadoCancha);
+    // Puerta del gimnasio: donde llega una escalera de su mismo nivel, por detrás.
+    const llegada = plano.elementos.find(
+      (e) => e.tipo === "escalera" && (e.nivel ?? 0) === (el.nivel ?? 0) && e.y + e.h <= el.y && e.x < el.x + el.w && e.x + e.w > el.x
+    );
+    const puerta: [number, number] | null = llegada
+      ? [Math.max(llegada.x, el.x) - el.x, Math.min(llegada.x + llegada.w, el.x + el.w) - el.x]
+      : null;
+    return (
+      <Losa
+        key={cancha.id}
+        ref={(b) => {
+          if (b) botones.current.set(cancha.id, b);
+          else botones.current.delete(cancha.id);
+        }}
+        el={el}
+        w={w}
+        h={h}
+        u={u}
+        up={up}
+        cancha={cancha}
+        estado={estado}
+        hora={hora}
+        tresD={tresD}
+        reducido={reducido}
+        transicion={transicion}
+        elegida={seleccion === cancha.id}
+        encima={hover === cancha.id}
+        atenuado={!!atenuado}
+        puerta={puerta}
+        onHover={(si) => setHover(si ? cancha.id : (prev) => (prev === cancha.id ? null : prev))}
+        onElegir={() => onSeleccionar(cancha.id)}
+      />
+    );
+  }
+
+  // Flechas: moverse entre canchas de izquierda a derecha (el subsuelo al final).
   function teclado(e: React.KeyboardEvent) {
     if (!["ArrowRight", "ArrowLeft", "ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
     const ids = enPlano.map((el) => porCodigo.get(el.codigo!)!.id);
@@ -191,75 +276,31 @@ export function PlanoSede({
         style={{ perspective: `${VISTA.perspectiva * 100}cqw`, perspectiveOrigin: `50% ${VISTA.origenY * 100}%` }}
       >
         <motion.div
-          className="relative w-[94%] rounded-[1.4%] bg-[#e6dfd3] shadow-[0_30px_60px_-30px_rgba(26,26,26,0.35)]"
-          style={{
-            aspectRatio: `${w} / ${h}`,
-            transformStyle: "preserve-3d",
-            backgroundImage:
-              "linear-gradient(rgba(115,13,50,0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(115,13,50,0.05) 1px, transparent 1px)",
-            backgroundSize: "5% 9.4%",
-          }}
+          className="relative w-[94%] rounded-[1.4%] shadow-[0_30px_60px_-30px_rgba(26,26,26,0.35)]"
+          style={{ aspectRatio: `${w} / ${h}`, transformStyle: "preserve-3d" }}
           initial={false}
-          animate={tresD ? camara.inclinado : PLANO_2D}
+          animate={tresD ? camara.inclinado : camara.plano2d}
           transition={transicion}
         >
+          <Suelo huecos={arriba.filter((e) => e.tipo === "escalera")} w={w} h={h} />
           {/* Canto del piso (maqueta): frente y lado izquierdo. */}
-          {tresD && (
-            <>
-              <span
-                aria-hidden
-                className="pointer-events-none absolute left-0 top-full block w-full"
-                style={{
-                  height: CANTO_PISO * u,
-                  background: "linear-gradient(#d3c9b9, #c4b9a7)",
-                  transformOrigin: "top",
-                  transform: "rotateX(-90deg)",
-                }}
-              />
-              <span
-                aria-hidden
-                className="pointer-events-none absolute right-full top-0 block h-full"
-                style={{
-                  width: CANTO_PISO * u,
-                  background: "linear-gradient(90deg, #b9ad9a, #cbc0ae)",
-                  transformOrigin: "right",
-                  transform: "rotateY(-90deg)",
-                }}
-              />
-            </>
+          {tresD && <Canto grosor={CANTO_PISO * u} colores={["#d3c9b9", "#c4b9a7", "#b9ad9a", "#cbc0ae"]} />}
+          {arriba.map((el, i) => dibujar(el, `a${i}`))}
+
+          {sub && (
+            <motion.div
+              className="pointer-events-none absolute inset-0"
+              style={{ transformStyle: "preserve-3d" }}
+              initial={false}
+              animate={tresD ? { z: -SUBSUELO.prof * u, y: 0 } : { z: 0, y: camara.desplazamiento * up }}
+              transition={transicion}
+            >
+              <PlacaSubsuelo r={sub} up={up} u={u} tresD={tresD} reducido={reducido} />
+              <div className="pointer-events-auto" style={{ transformStyle: "preserve-3d" }}>
+                {abajo.map((el, i) => dibujar(el, `b${i}`))}
+              </div>
+            </motion.div>
           )}
-          {plano.elementos.map((el, i) => {
-            if (el.tipo === "zona") return <Zona key={`z${i}`} el={el} w={w} h={h} u={u} tresD={tresD} transicion={transicion} />;
-            if (el.tipo === "etiqueta") return <Etiqueta key={`e${i}`} el={el} w={w} h={h} />;
-            const cancha = el.codigo ? porCodigo.get(el.codigo) : undefined;
-            if (!cancha) return <Hueco key={`h${i}`} el={el} w={w} h={h} />;
-            const estado = estados.get(cancha.id) ?? ({ tipo: "cerrado", motivo: "" } as EstadoCancha);
-            return (
-              <Losa
-                key={cancha.id}
-                ref={(b) => {
-                  if (b) botones.current.set(cancha.id, b);
-                  else botones.current.delete(cancha.id);
-                }}
-                el={el}
-                w={w}
-                h={h}
-                u={u}
-                up={up}
-                cancha={cancha}
-                estado={estado}
-                hora={hora}
-                tresD={tresD}
-                reducido={reducido}
-                transicion={transicion}
-                elegida={seleccion === cancha.id}
-                encima={hover === cancha.id}
-                atenuado={!!atenuado}
-                onHover={(si) => setHover(si ? cancha.id : (prev) => (prev === cancha.id ? null : prev))}
-                onElegir={() => onSeleccionar(cancha.id)}
-              />
-            );
-          })}
         </motion.div>
       </div>
     </div>
@@ -317,11 +358,13 @@ interface LosaProps {
   elegida: boolean;
   encima: boolean;
   atenuado: boolean;
+  /** Gimnasio: tramo de la pared del fondo (en unidades, desde su borde izquierdo) que es puerta. */
+  puerta?: [number, number] | null;
   onHover: (si: boolean) => void;
   onElegir: () => void;
 }
 
-function Losa({ ref, el, w, h, u, up, cancha, estado, hora, tresD, reducido, transicion, elegida, encima, atenuado, onHover, onElegir }: LosaProps) {
+function Losa({ ref, el, w, h, u, up, cancha, estado, hora, tresD, reducido, transicion, elegida, encima, atenuado, puerta, onHover, onElegir }: LosaProps) {
   const sup = SUPERFICIES[cancha.superficie] ?? SUPERFICIES.otro;
   const altura = elegida ? ALTURA.elegida : encima ? ALTURA.hover : ALTURA.base;
   const etiqueta = etiquetaEstado(estado);
@@ -415,7 +458,10 @@ function Losa({ ref, el, w, h, u, up, cancha, estado, hora, tresD, reducido, tra
         )}
 
         {gimnasio ? (
-          <ParedesGimnasio ancho={el.w} largo={el.h} up={up} uz={u} reducido={reducido} visible={tresD} />
+          <>
+            <ParedesGimnasio ancho={el.w} largo={el.h} puerta={puerta ?? null} up={up} uz={u} reducido={reducido} visible={tresD} />
+            <Maquinas ancho={el.w} largo={el.h} up={up} uz={u} reducido={reducido} visible={tresD} />
+          </>
         ) : (
           <Equipamiento equipo={equipo} ancho={el.w} largo={el.h} up={up} uz={u} reducido={reducido} visible={tresD} />
         )}
@@ -868,24 +914,12 @@ function RedVoley({ W, H, up, uz, demora, ...p }: Pieza & { W: number; H: number
 // Gimnasio: una sala, no una cancha
 // ------------------------------------------------------------
 
-/** Piso de goma con colchonetas y la zona de pesas (decorativo). */
+/** Piso de goma: borde y marcas de la zona libre (las máquinas van en 3D). */
 function PisoGimnasio() {
   return (
-    <svg aria-hidden className="absolute inset-[5%] block h-[90%] w-[90%]" viewBox="0 0 100 100" preserveAspectRatio="none">
-      <rect x="0" y="0" width="100" height="100" fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth="1" vectorEffect="non-scaling-stroke" />
-      {/* Colchonetas */}
-      {[6, 22, 38].map((y) => (
-        <rect key={y} x="3" y={y} width="20" height="12" rx="1.5" fill="#5d7ea6" stroke="rgba(255,255,255,0.35)" strokeWidth="0.8" vectorEffect="non-scaling-stroke" />
-      ))}
-      {/* Zona de pesas */}
-      <rect x="72" y="8" width="25" height="84" rx="1.5" fill="rgba(0,0,0,0.16)" stroke="rgba(247,182,67,0.65)" strokeWidth="1" strokeDasharray="3 2" vectorEffect="non-scaling-stroke" />
-      {[20, 38, 56, 74].map((y) => (
-        <g key={y} stroke="rgba(255,255,255,0.8)" strokeWidth="1.6" vectorEffect="non-scaling-stroke">
-          <line x1="78" y1={y} x2="91" y2={y} vectorEffect="non-scaling-stroke" />
-          <line x1="79" y1={y - 3} x2="79" y2={y + 3} vectorEffect="non-scaling-stroke" />
-          <line x1="90" y1={y - 3} x2="90" y2={y + 3} vectorEffect="non-scaling-stroke" />
-        </g>
-      ))}
+    <svg aria-hidden className="absolute inset-[4%] block h-[92%] w-[92%]" viewBox="0 0 100 100" preserveAspectRatio="none">
+      <rect x="0" y="0" width="100" height="100" fill="none" stroke="rgba(255,255,255,0.3)" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+      <rect x="46" y="42" width="34" height="46" fill="none" stroke="rgba(247,182,67,0.5)" strokeWidth="1" strokeDasharray="3 2" vectorEffect="non-scaling-stroke" />
     </svg>
   );
 }
@@ -894,11 +928,13 @@ const PARED = { alto: 13 };
 
 /**
  * Paredes del fondo (las dos lejanas a quien mira, como una maqueta en
- * corte), con una fila de ventanas altas. Solo en 3D: en 2D se pliegan.
+ * corte), con ventanas altas y una puerta donde llega la escalera. Solo en
+ * 3D: en 2D se pliegan.
  */
 function ParedesGimnasio({
   ancho,
   largo,
+  puerta,
   up,
   uz,
   reducido,
@@ -906,33 +942,355 @@ function ParedesGimnasio({
 }: {
   ancho: number;
   largo: number;
+  puerta: [number, number] | null;
   up: number;
   uz: number;
   reducido: boolean;
   visible: boolean;
 }) {
   const alto = PARED.alto * uz;
-  const ventanas = (eje: "x" | "y"): React.CSSProperties => ({
-    background: `linear-gradient(${eje === "x" ? "#f1ebe1" : "#e3dbcd"}, ${eje === "x" ? "#e4dccf" : "#d3c9b9"})`,
+  const pared = (eje: "x" | "y"): React.CSSProperties => ({
+    background: `linear-gradient(${eje === "x" ? "#f1ebe1, #e4dccf" : "#e3dbcd, #d3c9b9"})`,
     boxShadow: "inset 0 0 0 0.5px rgba(0,0,0,0.12)",
   });
-  const fila: React.CSSProperties = {
+  const ventanas: React.CSSProperties = {
     position: "absolute",
     left: "6%",
     right: "6%",
     top: "14%",
-    height: "26%",
-    background: "repeating-linear-gradient(90deg, rgba(122,155,190,0.55) 0 9%, transparent 9% 12.5%)",
+    height: "24%",
+    background: "repeating-linear-gradient(90deg, rgba(122,155,190,0.55) 0 14px, transparent 14px 20px)",
   };
-  const p = { reducido, visible, demora: 0.1 };
+  // Tramos de la pared del fondo, salteando la puerta.
+  const tramos: [number, number][] = puerta
+    ? [
+        [0, puerta[0]],
+        [puerta[1], ancho],
+      ].filter(([a, b]) => b - a > 1) as [number, number][]
+    : [[0, ancho]];
+  const p = { reducido, visible };
   return (
     <span aria-hidden className="pointer-events-none absolute inset-0 block" style={{ transformStyle: "preserve-3d" }}>
-      <Parado {...p} x={(ancho / 2) * up} y={0} ancho={ancho * up} alto={alto} style={ventanas("x")}>
-        <span style={fila} />
+      {tramos.map(([a, b], i) => (
+        <Parado key={a} {...p} demora={0.1 + i * 0.04} x={((a + b) / 2) * up} y={0} ancho={(b - a) * up} alto={alto} style={pared("x")}>
+          <span style={ventanas} />
+        </Parado>
+      ))}
+      {puerta && (
+        // Dintel sobre la puerta.
+        <Parado
+          {...p}
+          demora={0.14}
+          x={((puerta[0] + puerta[1]) / 2) * up}
+          y={0}
+          z={alto * 0.72}
+          ancho={(puerta[1] - puerta[0]) * up}
+          alto={alto * 0.28}
+          style={pared("x")}
+        />
+      )}
+      <Parado {...p} demora={0.18} x={ancho * up} y={(largo / 2) * up} ancho={largo * up} alto={alto} eje="y" style={pared("y")}>
+        <span style={ventanas} />
       </Parado>
-      <Parado {...p} demora={0.16} x={ancho * up} y={(largo / 2) * up} ancho={largo * up} alto={alto} eje="y" style={ventanas("y")}>
-        <span style={fila} />
-      </Parado>
+    </span>
+  );
+}
+
+type Colores = [tapa: string, frente: string, lado: string];
+const HIERRO: Colores = ["#3a3f47", "#23272d", "#2c3036"];
+const ACERO: Colores = ["#d4d8de", "#9aa1ab", "#aab0b9"];
+const BORDO: Colores = ["#8a1a40", "#5e0a28", "#6b0d2f"];
+const GRIS: Colores = ["#7b8390", "#4b5563", "#5b6472"];
+
+/** Caja 3D (tapa, frente y lado izquierdo: las caras que se ven), en unidades. */
+function Caja({ x, y, z = 0, a, l, alto, colores, up, uz }: { x: number; y: number; z?: number; a: number; l: number; alto: number; colores: Colores; up: number; uz: number }) {
+  const [tapa, frente, lado] = colores;
+  const [X, Y, A, L, Z, H] = [x * up, y * up, a * up, l * up, z * uz, alto * uz];
+  return (
+    <>
+      <span className="absolute block" style={{ left: X, top: Y, width: A, height: L, background: tapa, transform: `translateZ(${Z + H}px)` }} />
+      <span
+        className="absolute block"
+        style={{ left: X, top: Y + L - H, width: A, height: H, background: frente, transformOrigin: "50% 100%", transform: `translateZ(${Z}px) rotateX(-90deg)` }}
+      />
+      <span
+        className="absolute block"
+        style={{
+          left: X - L / 2,
+          top: Y + L / 2 - H,
+          width: L,
+          height: H,
+          background: lado,
+          transformOrigin: "50% 100%",
+          transform: `translateZ(${Z}px) rotateZ(90deg) rotateX(-90deg)`,
+        }}
+      />
+    </>
+  );
+}
+
+type Dibujo = (x: number, y: number) => React.ReactNode;
+
+/** Máquinas del gimnasio: racks con barra, bancos, cintas, mancuernero y colchonetas. */
+function Maquinas({ ancho, largo, up, uz, reducido, visible }: { ancho: number; largo: number; up: number; uz: number; reducido: boolean; visible: boolean }) {
+  // Posiciones pensadas para 180 × 120; se estiran con el gimnasio.
+  const [fx, fy] = [ancho / 180, largo / 120];
+  const c = { up, uz };
+
+  const rack: Dibujo = (x, y) => (
+    <>
+      {[
+        [0, 0],
+        [9.8, 0],
+        [0, 9.8],
+        [9.8, 9.8],
+      ].map(([dx, dy]) => (
+        <Caja key={`${dx}-${dy}`} {...c} x={x + dx} y={y + dy} a={1.2} l={1.2} alto={18} colores={HIERRO} />
+      ))}
+      <Caja {...c} x={x} y={y} z={16.8} a={11} l={1.2} alto={1.2} colores={HIERRO} />
+      <Caja {...c} x={x} y={y + 9.8} z={16.8} a={11} l={1.2} alto={1.2} colores={HIERRO} />
+      {/* Barra con discos */}
+      <Caja {...c} x={x - 4} y={y + 5.1} z={11} a={19} l={0.8} alto={0.8} colores={ACERO} />
+      <Caja {...c} x={x - 3} y={y + 3.2} z={9.2} a={1.3} l={4.6} alto={4.6} colores={BORDO} />
+      <Caja {...c} x={x + 12.7} y={y + 3.2} z={9.2} a={1.3} l={4.6} alto={4.6} colores={BORDO} />
+    </>
+  );
+  const banco: Dibujo = (x, y) => (
+    <>
+      <Caja {...c} x={x + 0.6} y={y + 1} a={3} l={11} alto={2.4} colores={GRIS} />
+      <Caja {...c} x={x} y={y} z={2.4} a={4.2} l={13} alto={1.6} colores={BORDO} />
+    </>
+  );
+  const cinta: Dibujo = (x, y) => (
+    <>
+      <Caja {...c} x={x} y={y} a={7} l={16} alto={2} colores={HIERRO} />
+      <Caja {...c} x={x + 0.3} y={y + 0.6} z={2} a={0.9} l={0.9} alto={9} colores={GRIS} />
+      <Caja {...c} x={x + 5.8} y={y + 0.6} z={2} a={0.9} l={0.9} alto={9} colores={GRIS} />
+      <Caja {...c} x={x} y={y} z={11} a={7} l={2.6} alto={1.6} colores={HIERRO} />
+    </>
+  );
+  const mancuernero: Dibujo = (x, y) => {
+    const largoRack = 56 * fy;
+    const n = Math.max(3, Math.floor(largoRack / 4.2));
+    return (
+      <>
+        <Caja {...c} x={x} y={y} a={5} l={largoRack} alto={4.5} colores={GRIS} />
+        {Array.from({ length: n }, (_, i) => (
+          <Caja key={i} {...c} x={x + 0.5} y={y + 1 + i * 4.2} z={4.5} a={4} l={1.6} alto={1.6} colores={HIERRO} />
+        ))}
+      </>
+    );
+  };
+
+  const piezas: { dibujo: Dibujo; x: number; y: number }[] = [
+    { dibujo: rack, x: 9, y: 30 },
+    { dibujo: rack, x: 9, y: 70 },
+    { dibujo: banco, x: 30, y: 28 },
+    { dibujo: banco, x: 30, y: 68 },
+    { dibujo: cinta, x: 98, y: 9 },
+    { dibujo: cinta, x: 111, y: 9 },
+    { dibujo: cinta, x: 124, y: 9 },
+    { dibujo: mancuernero, x: 166, y: 32 },
+  ];
+
+  return (
+    <span aria-hidden className="pointer-events-none absolute inset-0 block" style={{ transformStyle: "preserve-3d" }}>
+      {/* Colchonetas */}
+      {[86, 101, 116].map((x) => (
+        <span
+          key={x}
+          className="absolute block rounded-[2px]"
+          style={{ left: x * fx * up, top: 54 * fy * up, width: 13 * up, height: 26 * fy * up, background: "#5d7ea6", boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.25)" }}
+        />
+      ))}
+      {piezas.map((p, i) => (
+        <motion.span
+          key={i}
+          className="absolute inset-0 block"
+          style={{ transformStyle: "preserve-3d" }}
+          initial={reducido ? false : { scaleZ: 0.02 }}
+          animate={{ scaleZ: visible ? 1 : 0.02 }}
+          transition={reducido ? sinAnimar : { type: "spring", stiffness: 200, damping: 20, delay: visible ? 0.15 + i * 0.04 : 0 }}
+        >
+          {p.dibujo(p.x * fx, p.y * fy)}
+        </motion.span>
+      ))}
+    </span>
+  );
+}
+
+// ------------------------------------------------------------
+// Suelo, subsuelo y escaleras
+// ------------------------------------------------------------
+
+/** Piso de la planta, con agujeros donde hay escaleras (para ver los escalones). */
+function Suelo({ huecos, w, h }: { huecos: ElementoPlano[]; w: number; h: number }) {
+  const capas = ["linear-gradient(#000 0 0)", ...huecos.map(() => "linear-gradient(#000 0 0)")].join(", ");
+  const tamanos = ["100% 100%", ...huecos.map((e) => `${(e.w / w) * 100}% ${(e.h / h) * 100}%`)].join(", ");
+  // background-position en %: (contenedor - capa) * p.
+  const pos = (v: number, t: number, total: number) => (t >= total ? 0 : (v / (total - t)) * 100);
+  const posiciones = ["0 0", ...huecos.map((e) => `${pos(e.x, e.w, w)}% ${pos(e.y, e.h, h)}%`)].join(", ");
+  const mascara: React.CSSProperties = huecos.length
+    ? {
+        WebkitMaskImage: capas,
+        maskImage: capas,
+        WebkitMaskSize: tamanos,
+        maskSize: tamanos,
+        WebkitMaskPosition: posiciones,
+        maskPosition: posiciones,
+        WebkitMaskRepeat: "no-repeat",
+        maskRepeat: "no-repeat",
+        WebkitMaskComposite: "xor",
+        maskComposite: "exclude",
+      }
+    : {};
+  return (
+    <span
+      aria-hidden
+      className="pointer-events-none absolute inset-0 block rounded-[inherit] bg-[#e6dfd3]"
+      style={{
+        backgroundImage:
+          "linear-gradient(rgba(115,13,50,0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(115,13,50,0.05) 1px, transparent 1px)",
+        backgroundSize: "5% 9.4%",
+        ...mascara,
+      }}
+    />
+  );
+}
+
+/** Canto de una placa (frente y lado izquierdo), colgando de su padre posicionado. */
+function Canto({ grosor, colores }: { grosor: number; colores: [string, string, string, string] }) {
+  return (
+    <>
+      <span
+        aria-hidden
+        className="pointer-events-none absolute left-0 top-full block w-full"
+        style={{ height: grosor, background: `linear-gradient(${colores[0]}, ${colores[1]})`, transformOrigin: "top", transform: "rotateX(-90deg)" }}
+      />
+      <span
+        aria-hidden
+        className="pointer-events-none absolute right-full top-0 block h-full"
+        style={{ width: grosor, background: `linear-gradient(90deg, ${colores[2]}, ${colores[3]})`, transformOrigin: "right", transform: "rotateY(-90deg)" }}
+      />
+    </>
+  );
+}
+
+/** Placa del subsuelo, con su rótulo y (en 3D) guías verticales hasta la planta. */
+function PlacaSubsuelo({ r, up, u, tresD, reducido }: { r: Rect; up: number; u: number; tresD: boolean; reducido: boolean }) {
+  const [W, H] = [(r.x1 - r.x0) * up, (r.y1 - r.y0) * up];
+  const guia: React.CSSProperties = { background: "repeating-linear-gradient(0deg, rgba(115,13,50,0.4) 0 5px, transparent 5px 10px)" };
+  return (
+    <span aria-hidden className="absolute block" style={{ left: r.x0 * up, top: r.y0 * up, width: W, height: H, transformStyle: "preserve-3d" }}>
+      <span
+        className="absolute inset-0 block rounded-[6px] bg-[#d6cfc2]"
+        style={{
+          backgroundImage:
+            "linear-gradient(rgba(26,26,26,0.05) 1px, transparent 1px), linear-gradient(90deg, rgba(26,26,26,0.05) 1px, transparent 1px)",
+          backgroundSize: "16px 16px",
+          boxShadow: "inset 0 0 0 1px rgba(0,0,0,0.08), 0 24px 40px -24px rgba(26,26,26,0.4)",
+        }}
+      />
+      <span
+        className="absolute bottom-[3%] left-[2.5%] block font-heading uppercase tracking-editorial text-[#7d7466]"
+        style={{ fontSize: "clamp(7px, 1.4cqw, 11px)" }}
+      >
+        Subsuelo
+      </span>
+      {tresD && <Canto grosor={SUBSUELO.placa * u} colores={["#c2b8a7", "#b3a894", "#a89d8a", "#bdb29f"]} />}
+      {[
+        [0, 0],
+        [W, 0],
+        [0, H],
+        [W, H],
+      ].map(([x, y]) => (
+        <Parado key={`${x}-${y}`} x={x} y={y} ancho={1.5} alto={SUBSUELO.prof * u} reducido={reducido} visible={tresD} demora={0.35} style={guia} />
+      ))}
+    </span>
+  );
+}
+
+const ESCALON = { cantidad: 7, alto: 3.4 };
+const pisada = (i: number, n: number) =>
+  `linear-gradient(rgba(40,30,20,${(0.04 + (i / n) * 0.3).toFixed(2)}), rgba(40,30,20,${(0.04 + (i / n) * 0.3).toFixed(2)})), #ddd6ca`;
+const contrahuella = (i: number, n: number) =>
+  `linear-gradient(rgba(40,30,20,${(0.1 + (i / n) * 0.3).toFixed(2)}), rgba(40,30,20,${(0.1 + (i / n) * 0.3).toFixed(2)})), #bdb4a6`;
+
+interface PropsEscalera {
+  el: ElementoPlano;
+  w: number;
+  h: number;
+  up: number;
+  u: number;
+  tresD: boolean;
+  reducido: boolean;
+}
+
+/** Boca de la escalera en la planta: un hueco con escalones que bajan hacia adelante, baranda y cartel. */
+function BocaEscalera({ el, w, h, up, u, tresD, reducido }: PropsEscalera) {
+  const [W, H] = [el.w * up, el.h * up];
+  const { cantidad: n } = ESCALON;
+  const r = ESCALON.alto * u;
+  const d = H / n;
+  const baranda: React.CSSProperties = {
+    background:
+      "linear-gradient(#374151, #374151) top / 100% 2px no-repeat, repeating-linear-gradient(90deg, #4b5563 0 1.5px, transparent 1.5px 9px)",
+  };
+  const p = { reducido, visible: true, demora: 0 };
+  return (
+    <span aria-hidden className="pointer-events-none absolute block" style={{ ...caja(el, w, h), transformStyle: "preserve-3d" }}>
+      {/* Paredes del pozo */}
+      <Parado {...p} x={W / 2} y={0} ancho={W} alto={n * r} inclinacion={90} style={{ background: "#968d80" }} />
+      <Parado {...p} x={0} y={H / 2} ancho={H} alto={n * r} eje="y" inclinacion={90} style={{ background: "#a8a093" }} />
+      <Parado {...p} x={W} y={H / 2} ancho={H} alto={n * r} eje="y" inclinacion={90} style={{ background: "#8b8275" }} />
+      {Array.from({ length: n }, (_, i) => (
+        <span
+          key={`p${i}`}
+          className="absolute left-0 block w-full"
+          style={{ top: i * d, height: d, background: pisada(i, n), borderTop: "1px solid rgba(255,255,255,0.45)", transform: `translateZ(${-(i + 1) * r}px)` }}
+        />
+      ))}
+      {Array.from({ length: n }, (_, i) => (
+        <Parado key={`c${i}`} {...p} x={W / 2} y={i * d} z={-i * r} ancho={W} alto={r} inclinacion={90} style={{ background: contrahuella(i, n) }} />
+      ))}
+      {/* Baranda en tres lados (se entra por adelante) */}
+      <Parado reducido={reducido} visible={tresD} demora={0.2} x={W / 2} y={0} ancho={W} alto={4.5 * u} style={baranda} />
+      <Parado reducido={reducido} visible={tresD} demora={0.24} x={0} y={H / 2} ancho={H} alto={4.5 * u} eje="y" style={baranda} />
+      <Parado reducido={reducido} visible={tresD} demora={0.24} x={W} y={H / 2} ancho={H} alto={4.5 * u} eje="y" style={baranda} />
+      {el.texto && (
+        <span
+          className="absolute left-1/2 block -translate-x-1/2 whitespace-nowrap rounded-full bg-white/90 px-[1cqw] py-[0.2cqw] font-heading font-medium text-bordo-800 shadow-sm"
+          style={{ top: `calc(100% + 3px)`, fontSize: "clamp(7px, 1.35cqw, 11px)" }}
+        >
+          ↓ {el.texto}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** Pie de la escalera en el subsuelo: escalones que suben hacia el fondo, con zancas a los lados. */
+function EscaleraLlegada({ el, w, h, up, u, reducido }: PropsEscalera) {
+  const [W, H] = [el.w * up, el.h * up];
+  const { cantidad: n } = ESCALON;
+  const r = ESCALON.alto * u;
+  const d = H / n;
+  const p = { reducido, visible: true, demora: 0.2 };
+  const zanca: React.CSSProperties = { background: "#a1988a", clipPath: "polygon(0 0, 100% 100%, 0 100%)" };
+  return (
+    <span aria-hidden className="pointer-events-none absolute block" style={{ ...caja(el, w, h), transformStyle: "preserve-3d" }}>
+      <Parado {...p} x={0} y={H / 2} ancho={H} alto={n * r} eje="y" style={zanca} />
+      <Parado {...p} x={W} y={H / 2} ancho={H} alto={n * r} eje="y" style={{ ...zanca, background: "#8f8679" }} />
+      {Array.from({ length: n }, (_, i) => (
+        <Parado key={`c${i}`} {...p} x={W / 2} y={(i + 1) * d} z={(n - i - 1) * r} ancho={W} alto={r} style={{ background: contrahuella(n - i, n) }} />
+      ))}
+      {Array.from({ length: n }, (_, i) => (
+        <span
+          key={`p${i}`}
+          className="absolute left-0 block w-full"
+          style={{ top: i * d, height: d, background: pisada(n - i - 1, n), borderBottom: "1px solid rgba(255,255,255,0.45)", transform: `translateZ(${(n - i) * r}px)` }}
+        />
+      ))}
     </span>
   );
 }

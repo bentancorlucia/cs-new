@@ -114,9 +114,12 @@ const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "
 // ------------------------------------------------------------
 
 export interface ElementoPlano {
-  tipo: "cancha" | "zona" | "etiqueta";
+  /** escalera: hueco en el piso de su nivel (con `texto`, cartel "↓ texto"). */
+  tipo: "cancha" | "zona" | "etiqueta" | "escalera";
   codigo?: string;
   texto?: string;
+  /** 0 (o sin dato): planta principal. -1: subsuelo, debajo de la planta, mismas x/y. */
+  nivel?: number;
   x: number;
   y: number;
   w: number;
@@ -217,7 +220,8 @@ export function leerPlano(valor: unknown): Plano {
         (e): e is ElementoPlano =>
           !!e &&
           typeof e === "object" &&
-          ["cancha", "zona", "etiqueta"].includes((e as ElementoPlano).tipo) &&
+          ["cancha", "zona", "etiqueta", "escalera"].includes((e as ElementoPlano).tipo) &&
+          ((e as ElementoPlano).nivel === undefined || typeof (e as ElementoPlano).nivel === "number") &&
           ["x", "y", "w", "h"].every((k) => typeof (e as unknown as Record<string, unknown>)[k] === "number")
       )
     : [];

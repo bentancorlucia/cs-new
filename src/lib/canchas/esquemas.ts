@@ -138,9 +138,11 @@ export const canchaSchema = z.object({
 export type CanchaInput = z.input<typeof canchaSchema>;
 
 const planoElemento = z.object({
-  tipo: z.enum(["cancha", "zona", "etiqueta"]),
+  tipo: z.enum(["cancha", "zona", "etiqueta", "escalera"]),
   codigo: z.string().trim().min(1).optional(),
   texto: z.string().trim().min(1).optional(),
+  /** -1: subsuelo (debajo de la planta, mismas x/y). */
+  nivel: z.number().int().min(-1).max(0).optional(),
   x: z.number(),
   y: z.number(),
   w: z.number().positive(),
