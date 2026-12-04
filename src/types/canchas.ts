@@ -147,6 +147,7 @@ export type Database = {
           orden: number
           sede_id: string
           superficie: string
+          tipo: string
           updated_at: string
           updated_by: string | null
         }
@@ -164,6 +165,7 @@ export type Database = {
           orden?: number
           sede_id: string
           superficie: string
+          tipo?: string
           updated_at?: string
           updated_by?: string | null
         }
@@ -180,6 +182,7 @@ export type Database = {
           orden?: number
           sede_id?: string
           superficie?: string
+          tipo?: string
           updated_at?: string
           updated_by?: string | null
         }

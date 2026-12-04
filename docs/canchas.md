@@ -10,10 +10,12 @@ Módulo del panel para reservar canchas del club. Rama `rediseno`, schema `canch
   (JSON) y sus canchas desde *Canchas → Gestión*.
 - Las canchas no se dividen: una reserva ocupa la cancha entera.
 - El Colegio Seminario alquila horarios fijos: en esos horarios la cancha está bloqueada.
-- El gimnasio del Gonzaga (planta baja) se reserva como una cancha más: código `GIM`, parquet,
-  básquet/vóley/handball, con aros y red (se ajusta en *Gestión*). En el plano va debajo de G2
-  y G3. Las canchas más anchas que largas (como el gimnasio) dibujan arcos y aros en los
-  costados.
+- Los espacios reservables son de dos tipos (`canchas.tipo`): **cancha** o **gimnasio**. El
+  gimnasio del Gonzaga (planta baja, código `GIM`) **no es una cancha**: se reserva igual
+  (turnos, bloqueos, mínimo de 1 hora) pero no tiene deportes ni arcos/aros/red; piso de goma.
+  En el plano va debajo de G2 y G3 y se dibuja como una sala (colchonetas, zona de pesas y, en
+  3D, paredes al fondo). Migración `20261205020000_canchas_tipo_gimnasio`.
+- Las canchas más anchas que largas dibujan arcos y aros en los costados.
 
 ## Horario
 

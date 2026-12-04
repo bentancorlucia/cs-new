@@ -35,6 +35,7 @@ import {
   LISTA_DEPORTES,
   SUPERFICIES,
   TIPOS_BLOQUEO,
+  TIPOS_ESPACIO,
   etiquetaDia,
   fechaLocal,
   horaLocal,
@@ -48,6 +49,7 @@ import {
   type Sede,
   type Superficie,
   type TipoBloqueo,
+  type TipoEspacio,
 } from "@/lib/canchas/modelo";
 import {
   borrarCanchaAction,
@@ -448,7 +450,12 @@ function ListaCanchas({ sede, canchas }: { sede: Sede; canchas: Cancha[] }) {
                     </span>
                   </div>
                   <div className="space-y-2 p-3 text-sm">
-                    <div className="font-heading">{c.nombre}</div>
+                    <div className="flex items-center gap-2 font-heading">
+                      {c.nombre}
+                      {c.tipo === "gimnasio" && (
+                        <span className="rounded-full bg-slate-100 px-2 py-0.5 font-sans text-[11px] text-slate-600">Gimnasio</span>
+                      )}
+                    </div>
                     <div className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
                       <span>{sup.nombre}</span>
                       <span className="inline-flex items-center gap-1">
@@ -537,6 +544,7 @@ function DialogoCancha({
   const [f, setF] = useState({
     codigo: cancha?.codigo ?? "",
     nombre: cancha?.nombre ?? "",
+    tipo: (cancha?.tipo ?? "cancha") as TipoEspacio,
     superficie: (cancha?.superficie ?? "hormigon") as Superficie,
     cubierta: cancha?.cubierta ?? true,
     deportes: cancha?.deportes ?? [],
@@ -549,21 +557,56 @@ function DialogoCancha({
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((x) => ({ ...x, [k]: v }));
   const alternar = (k: "deportes" | "equipamiento", v: string) =>
     set(k, f[k].includes(v) ? f[k].filter((x) => x !== v) : [...f[k], v]);
-  const equipos = [...new Set([...Object.keys(EQUIPAMIENTO), ...f.equipamiento])];
+  const esCancha = f.tipo === "cancha";
+  // Arcos, aros y red son de cancha: un gimnasio solo lleva lo que se cargue a mano.
+  const equipos = [...new Set([...(esCancha ? Object.keys(EQUIPAMIENTO) : []), ...f.equipamiento])];
+  const nombreTipo = TIPOS_ESPACIO[f.tipo].toLowerCase();
 
   return (
     <DialogoForm
       open
       onOpenChange={(o) => !o && onCerrar()}
       icono={cancha ? Pencil : Plus}
-      titulo={cancha ? `Editar ${cancha.codigo}` : `Nueva cancha en ${sede.nombre}`}
-      textoAccion={cancha ? "Guardar" : "Crear cancha"}
+      titulo={cancha ? `Editar ${cancha.codigo}` : `Nuevo espacio en ${sede.nombre}`}
+      textoAccion={cancha ? "Guardar" : `Crear ${nombreTipo}`}
       deshabilitado={!f.codigo.trim() || !f.nombre.trim()}
       ejecutar={async () => {
-        const r = await guardarCanchaAction({ ...f, id: cancha?.id ?? null, sede_id: sede.id });
-        return r.ok ? { ok: true, mensaje: cancha ? "Cancha guardada" : "Cancha creada" } : r;
+        const fila = esCancha
+          ? f
+          : { ...f, deportes: [], equipamiento: f.equipamiento.filter((e) => !(e in EQUIPAMIENTO)) };
+        const r = await guardarCanchaAction({ ...fila, id: cancha?.id ?? null, sede_id: sede.id });
+        const mensaje = esCancha ? (cancha ? "Cancha guardada" : "Cancha creada") : cancha ? "Gimnasio guardado" : "Gimnasio creado";
+        return r.ok ? { ok: true, mensaje } : r;
       }}
     >
+      <Campo etiqueta="Tipo" ayuda="Un gimnasio se reserva igual, pero no es una cancha: sin deportes, arcos, aros ni red">
+        <div role="radiogroup" className="flex gap-1 rounded-xl bg-superficie p-1">
+          {(Object.keys(TIPOS_ESPACIO) as TipoEspacio[]).map((t) => (
+            <button
+              key={t}
+              type="button"
+              role="radio"
+              aria-checked={f.tipo === t}
+              onClick={() =>
+                setF((x) => ({
+                  ...x,
+                  tipo: t,
+                  superficie: t === "gimnasio" && x.superficie !== "goma" ? "goma" : x.superficie,
+                }))
+              }
+              className={cn(
+                "relative flex-1 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors",
+                f.tipo === t ? "text-white" : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              {f.tipo === t && (
+                <motion.span layoutId="tipo-espacio" className="absolute inset-0 rounded-lg bg-bordo-800" transition={{ type: "spring", stiffness: 420, damping: 32 }} />
+              )}
+              <span className="relative">{TIPOS_ESPACIO[t]}</span>
+            </button>
+          ))}
+        </div>
+      </Campo>
       <div className="grid grid-cols-[6rem_1fr] gap-3">
         <Campo etiqueta="Código" ayuda="Como en el plano">
           <input className={cn(claseControl, "uppercase")} value={f.codigo} maxLength={12} onChange={(e) => set("codigo", e.target.value.toUpperCase())} />
@@ -587,6 +630,7 @@ function DialogoCancha({
           <Switch checked={f.cubierta} onCheckedChange={(v) => set("cubierta", v)} />
         </label>
       </div>
+      {esCancha && (
       <div className="space-y-1">
         <span className="px-0.5 text-[10px] uppercase tracking-editorial text-muted-foreground">Deportes</span>
         <div className="flex flex-wrap gap-1">
@@ -597,6 +641,7 @@ function DialogoCancha({
           ))}
         </div>
       </div>
+      )}
       <div className="space-y-1">
         <span className="px-0.5 text-[10px] uppercase tracking-editorial text-muted-foreground">Equipamiento</span>
         <div className="flex flex-wrap gap-1">

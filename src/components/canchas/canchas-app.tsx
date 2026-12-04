@@ -11,6 +11,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Dumbbell,
   Layers,
   Loader2,
   Lock,
@@ -583,6 +584,12 @@ function Ficha({
         <div>
           <div className="font-heading text-base text-foreground">{cancha.nombre}</div>
           <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+            {cancha.tipo === "gimnasio" && (
+              <span className="inline-flex items-center gap-1 font-medium text-foreground">
+                <Dumbbell className="size-3.5" />
+                Gimnasio
+              </span>
+            )}
             <span className="inline-flex items-center gap-1">
               <span className="size-2.5 rounded-sm" style={{ background: sup.tapa }} />
               {sup.nombre}

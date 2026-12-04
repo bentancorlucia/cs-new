@@ -327,6 +327,7 @@ function Losa({ ref, el, w, h, u, up, cancha, estado, hora, tresD, reducido, tra
   const etiqueta = etiquetaEstado(estado);
   const mov = reducido ? sinAnimar : resorte;
   const equipo = new Set(cancha.equipamiento);
+  const gimnasio = cancha.tipo === "gimnasio";
   const parcial = (estado.tipo === "reservada" || estado.tipo === "bloqueada") && !!estado.parcial;
 
   return (
@@ -369,7 +370,11 @@ function Losa({ ref, el, w, h, u, up, cancha, estado, hora, tresD, reducido, tra
               : "inset 0 0 0 1px rgba(255,255,255,0.28), inset 0 -2px 0 rgba(0,0,0,0.08)",
           }}
         >
-          <LineasCancha equipo={equipo} simbolos={!tresD} acostada={el.w > el.h} reducido={reducido} />
+          {gimnasio ? (
+            <PisoGimnasio />
+          ) : (
+            <LineasCancha equipo={equipo} simbolos={!tresD} acostada={el.w > el.h} reducido={reducido} />
+          )}
           {/* Luz cenital: más clara arriba a la izquierda. */}
           <span
             aria-hidden
@@ -409,7 +414,11 @@ function Losa({ ref, el, w, h, u, up, cancha, estado, hora, tresD, reducido, tra
           </>
         )}
 
-        <Equipamiento equipo={equipo} ancho={el.w} largo={el.h} up={up} uz={u} reducido={reducido} visible={tresD} />
+        {gimnasio ? (
+          <ParedesGimnasio ancho={el.w} largo={el.h} up={up} uz={u} reducido={reducido} visible={tresD} />
+        ) : (
+          <Equipamiento equipo={equipo} ancho={el.w} largo={el.h} up={up} uz={u} reducido={reducido} visible={tresD} />
+        )}
 
         {/* Rótulo: de frente a quien mira (deshace la inclinación); flota sobre la red. */}
         <motion.span
@@ -852,6 +861,79 @@ function RedVoley({ W, H, up, uz, demora, ...p }: Pieza & { W: number; H: number
         />
       ))}
     </>
+  );
+}
+
+// ------------------------------------------------------------
+// Gimnasio: una sala, no una cancha
+// ------------------------------------------------------------
+
+/** Piso de goma con colchonetas y la zona de pesas (decorativo). */
+function PisoGimnasio() {
+  return (
+    <svg aria-hidden className="absolute inset-[5%] block h-[90%] w-[90%]" viewBox="0 0 100 100" preserveAspectRatio="none">
+      <rect x="0" y="0" width="100" height="100" fill="none" stroke="rgba(255,255,255,0.35)" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+      {/* Colchonetas */}
+      {[6, 22, 38].map((y) => (
+        <rect key={y} x="3" y={y} width="20" height="12" rx="1.5" fill="#5d7ea6" stroke="rgba(255,255,255,0.35)" strokeWidth="0.8" vectorEffect="non-scaling-stroke" />
+      ))}
+      {/* Zona de pesas */}
+      <rect x="72" y="8" width="25" height="84" rx="1.5" fill="rgba(0,0,0,0.16)" stroke="rgba(247,182,67,0.65)" strokeWidth="1" strokeDasharray="3 2" vectorEffect="non-scaling-stroke" />
+      {[20, 38, 56, 74].map((y) => (
+        <g key={y} stroke="rgba(255,255,255,0.8)" strokeWidth="1.6" vectorEffect="non-scaling-stroke">
+          <line x1="78" y1={y} x2="91" y2={y} vectorEffect="non-scaling-stroke" />
+          <line x1="79" y1={y - 3} x2="79" y2={y + 3} vectorEffect="non-scaling-stroke" />
+          <line x1="90" y1={y - 3} x2="90" y2={y + 3} vectorEffect="non-scaling-stroke" />
+        </g>
+      ))}
+    </svg>
+  );
+}
+
+const PARED = { alto: 13 };
+
+/**
+ * Paredes del fondo (las dos lejanas a quien mira, como una maqueta en
+ * corte), con una fila de ventanas altas. Solo en 3D: en 2D se pliegan.
+ */
+function ParedesGimnasio({
+  ancho,
+  largo,
+  up,
+  uz,
+  reducido,
+  visible,
+}: {
+  ancho: number;
+  largo: number;
+  up: number;
+  uz: number;
+  reducido: boolean;
+  visible: boolean;
+}) {
+  const alto = PARED.alto * uz;
+  const ventanas = (eje: "x" | "y"): React.CSSProperties => ({
+    background: `linear-gradient(${eje === "x" ? "#f1ebe1" : "#e3dbcd"}, ${eje === "x" ? "#e4dccf" : "#d3c9b9"})`,
+    boxShadow: "inset 0 0 0 0.5px rgba(0,0,0,0.12)",
+  });
+  const fila: React.CSSProperties = {
+    position: "absolute",
+    left: "6%",
+    right: "6%",
+    top: "14%",
+    height: "26%",
+    background: "repeating-linear-gradient(90deg, rgba(122,155,190,0.55) 0 9%, transparent 9% 12.5%)",
+  };
+  const p = { reducido, visible, demora: 0.1 };
+  return (
+    <span aria-hidden className="pointer-events-none absolute inset-0 block" style={{ transformStyle: "preserve-3d" }}>
+      <Parado {...p} x={(ancho / 2) * up} y={0} ancho={ancho * up} alto={alto} style={ventanas("x")}>
+        <span style={fila} />
+      </Parado>
+      <Parado {...p} demora={0.16} x={ancho * up} y={(largo / 2) * up} ancho={largo * up} alto={alto} eje="y" style={ventanas("y")}>
+        <span style={fila} />
+      </Parado>
+    </span>
   );
 }
 

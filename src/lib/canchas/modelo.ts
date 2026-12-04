@@ -21,7 +21,11 @@ export const ROLES_GESTION_CANCHAS = ["super_admin", "secretaria"] as const;
 // Catálogos
 // ------------------------------------------------------------
 
-export type Superficie = "pasto_sintetico" | "hormigon" | "parquet" | "otro";
+export type Superficie = "pasto_sintetico" | "hormigon" | "parquet" | "goma" | "otro";
+
+/** Un espacio reservable es una cancha o un gimnasio (sala, no se juega). */
+export const TIPOS_ESPACIO = { cancha: "Cancha", gimnasio: "Gimnasio" } as const;
+export type TipoEspacio = keyof typeof TIPOS_ESPACIO;
 
 export const SUPERFICIES: Record<Superficie, { nombre: string; tapa: string; frente: string; lado: string; textura: string }> = {
   pasto_sintetico: {
@@ -47,6 +51,14 @@ export const SUPERFICIES: Record<Superficie, { nombre: string; tapa: string; fre
     lado: "#7c522c",
     textura:
       "repeating-linear-gradient(0deg, rgba(90,50,20,0.14) 0 1px, transparent 1px 9px), repeating-linear-gradient(90deg, rgba(255,255,255,0.06) 0 22%, rgba(0,0,0,0.04) 22% 44%)",
+  },
+  goma: {
+    nombre: "Goma",
+    tapa: "#4a505b",
+    frente: "#2f343c",
+    lado: "#262a31",
+    textura:
+      "linear-gradient(rgba(255,255,255,0.07) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.07) 1px, transparent 1px), radial-gradient(circle at 30% 40%, rgba(255,255,255,0.08) 0 1px, transparent 1.5px)",
   },
   otro: {
     nombre: "Otro",
@@ -134,6 +146,7 @@ export interface Cancha {
   sede_id: string;
   codigo: string;
   nombre: string;
+  tipo: TipoEspacio;
   superficie: Superficie;
   cubierta: boolean;
   deportes: string[];
@@ -444,7 +457,7 @@ export function etiquetaEstado(e: EstadoCancha): string {
 
 /** "G1, hormigón, libre a las 20:00" */
 export function descripcionAccesible(cancha: Cancha, e: EstadoCancha, hora: string): string {
-  const sup = SUPERFICIES[cancha.superficie]?.nombre.toLowerCase() ?? "";
+  const sup = cancha.tipo === "gimnasio" ? "gimnasio" : (SUPERFICIES[cancha.superficie]?.nombre.toLowerCase() ?? "");
   const estado =
     e.tipo === "libre"
       ? "libre"

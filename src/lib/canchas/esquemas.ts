@@ -126,7 +126,8 @@ export const canchaSchema = z.object({
     .toUpperCase()
     .regex(/^[A-Z0-9][A-Z0-9-]{0,11}$/, "Código: letras, números o guion (hasta 12)"),
   nombre: z.string().trim().min(1, "Escribí el nombre").max(60),
-  superficie: z.enum(["pasto_sintetico", "hormigon", "parquet", "otro"]),
+  tipo: z.enum(["cancha", "gimnasio"]),
+  superficie: z.enum(["pasto_sintetico", "hormigon", "parquet", "goma", "otro"]),
   cubierta: z.boolean(),
   deportes: z.array(z.enum(LISTA_DEPORTES as [string, ...string[]])),
   equipamiento: z.array(z.string().trim().min(1).max(40)).max(12),
