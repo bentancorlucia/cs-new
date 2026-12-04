@@ -1,9 +1,13 @@
 import { z } from "zod";
+import { FotoProducto, Filete, Marca } from "./comunes";
 import {
   ALTO_IG,
   ANCHO_IG,
   COLORES,
+  FONDOS,
   FUENTES,
+  MARGEN,
+  ROTULO,
   definirPlantilla,
   formatoPrecio,
   tamanoSegunLargo,
@@ -23,10 +27,14 @@ export type NuevoProductoProps = {
   recursos: RecursosPlantilla;
 };
 
-/** Fondo claro, foto grande del producto, nombre y precio (y el de socio si tiene). */
+/**
+ * Versión clara del hero: crema con un resplandor dorado y otro rosado, la
+ * foto grande en una tarjeta blanca y, abajo, nombre y precio en bordó.
+ */
 export function NuevoProducto({ campos, producto, recursos }: NuevoProductoProps) {
   const nombre = producto.nombre.toUpperCase();
-  const tamanoNombre = tamanoSegunLargo(nombre, [[14, 92], [22, 78], [32, 64], [44, 54]], 46);
+  const tamanoNombre = tamanoSegunLargo(nombre, [[14, 76], [22, 64], [32, 54], [44, 46]], 40);
+  const hayPrecioSocio = producto.precioSocio !== null && producto.precioSocio < producto.precio;
   return (
     <div
       style={{
@@ -34,140 +42,56 @@ export function NuevoProducto({ campos, producto, recursos }: NuevoProductoProps
         height: ALTO_IG,
         display: "flex",
         flexDirection: "column",
+        padding: `72px ${MARGEN}px 64px ${MARGEN}px`,
         backgroundColor: COLORES.fondo,
+        backgroundImage: FONDOS.claro,
         fontFamily: FUENTES.cuerpo,
         color: COLORES.texto,
-        position: "relative",
       }}
     >
-      {/* Franja superior */}
-      <div style={{ display: "flex", height: 18, width: "100%", backgroundColor: COLORES.bordo }} />
-      <div style={{ display: "flex", height: 6, width: "100%", backgroundColor: COLORES.amarillo }} />
+      <Marca escudo={recursos.escudo} color={COLORES.bordo} derecha={campos.etiqueta || undefined} colorDerecha={COLORES.bordo} />
 
-      {/* Encabezado */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          padding: "40px 64px 0 64px",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 20 }}>
-          {/* eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text -- lo dibuja Satori */}
-          <img src={recursos.escudo} width={84} height={84} style={{ objectFit: "contain" }} />
-          <div style={{ display: "flex", flexDirection: "column" }}>
-            <span style={{ fontSize: 30, fontWeight: 700, color: COLORES.bordo, letterSpacing: 1 }}>Club Seminario</span>
-            <span style={{ fontSize: 22, fontWeight: 500, color: COLORES.textoSuave, letterSpacing: 4 }}>
-              TIENDA OFICIAL
-            </span>
-          </div>
-        </div>
-        {campos.etiqueta ? (
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              padding: "14px 30px",
-              borderRadius: 999,
-              backgroundColor: COLORES.amarillo,
-              color: COLORES.bordoOscuro,
-              fontFamily: FUENTES.display,
-              fontSize: 30,
-              fontWeight: 700,
-              letterSpacing: 2,
-            }}
-          >
-            {campos.etiqueta.toUpperCase()}
-          </div>
-        ) : null}
-      </div>
-
-      {/* Foto */}
-      <div
-        style={{
-          display: "flex",
-          margin: "36px 64px 0 64px",
-          height: 760,
-          borderRadius: 40,
-          backgroundColor: COLORES.blanco,
-          border: `2px solid #eee7df`,
-          alignItems: "center",
-          justifyContent: "center",
-          overflow: "hidden",
-        }}
-      >
-        {producto.imagen ? (
-          // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text -- lo dibuja Satori
-          <img src={producto.imagen} width={952} height={760} style={{ objectFit: "contain", width: 952, height: 760 }} />
-        ) : (
-          // eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text -- lo dibuja Satori
-          <img src={recursos.escudo} width={360} height={360} style={{ objectFit: "contain", opacity: 0.18 }} />
-        )}
+      <div style={{ display: "flex", marginTop: 48 }}>
+        <FotoProducto imagen={producto.imagen} escudo={recursos.escudo} ancho={920} alto={760} radio={32} fondo="claro" />
       </div>
 
       {/* Nombre y precio */}
-      <div style={{ display: "flex", flexDirection: "column", padding: "36px 64px 0 64px", flexGrow: 1 }}>
+      <div style={{ display: "flex", flexDirection: "column", flexGrow: 1, justifyContent: "center", marginTop: 8 }}>
         {producto.categoria ? (
-          <span style={{ fontSize: 24, fontWeight: 500, letterSpacing: 5, color: COLORES.textoSuave }}>
-            {producto.categoria.toUpperCase()}
-          </span>
+          <span style={{ ...ROTULO, fontSize: 18, color: "rgba(31,31,31,0.5)", marginBottom: 12 }}>{producto.categoria}</span>
         ) : null}
-        <span
-          style={{
-            fontFamily: FUENTES.display,
-            fontSize: tamanoNombre,
-            fontWeight: 700,
-            lineHeight: 0.98,
-            letterSpacing: 1.5,
-            wordSpacing: 6,
-            color: COLORES.bordo,
-            marginTop: 8,
-            maxWidth: 952,
-          }}
-        >
-          {nombre}
-        </span>
-        <div style={{ display: "flex", alignItems: "center", gap: 24, marginTop: 22 }}>
-          <span style={{ fontFamily: FUENTES.display, fontSize: 64, fontWeight: 700, color: COLORES.texto }}>
-            {formatoPrecio(producto.precio, producto.moneda)}
+        <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 32 }}>
+          <span
+            style={{
+              fontFamily: FUENTES.display,
+              fontSize: tamanoNombre,
+              fontWeight: 600,
+              lineHeight: 0.95,
+              letterSpacing: tamanoNombre * 0.03,
+              wordSpacing: 6,
+              color: COLORES.bordo,
+              maxWidth: 600,
+            }}
+          >
+            {nombre}
           </span>
-          {producto.precioSocio !== null && producto.precioSocio < producto.precio ? (
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 10,
-                padding: "10px 22px",
-                borderRadius: 16,
-                backgroundColor: COLORES.bordo,
-                color: COLORES.blanco,
-                fontSize: 30,
-                fontWeight: 700,
-              }}
-            >
-              <span style={{ color: COLORES.amarillo }}>Socios</span>
-              <span>{formatoPrecio(producto.precioSocio, producto.moneda)}</span>
-            </div>
-          ) : null}
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", flexShrink: 0 }}>
+            <span style={{ fontFamily: FUENTES.display, fontSize: 56, fontWeight: 600, lineHeight: 1, color: COLORES.texto }}>
+              {formatoPrecio(producto.precio, producto.moneda)}
+            </span>
+            {hayPrecioSocio ? (
+              <span style={{ ...ROTULO, fontSize: 18, color: COLORES.bordo, marginTop: 12 }}>
+                {`Socios ${formatoPrecio(producto.precioSocio!, producto.moneda)}`}
+              </span>
+            ) : null}
+          </div>
         </div>
       </div>
 
       {/* Pie */}
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          height: 76,
-          backgroundColor: COLORES.bordo,
-          color: COLORES.blanco,
-          fontSize: 28,
-          fontWeight: 500,
-          letterSpacing: 2,
-        }}
-      >
-        {campos.pie}
+      <div style={{ display: "flex", flexDirection: "column" }}>
+        <Filete color="rgba(115,13,50,0.16)" />
+        <span style={{ ...ROTULO, fontSize: 18, color: "rgba(31,31,31,0.55)", marginTop: 22 }}>{campos.pie}</span>
       </div>
     </div>
   );
@@ -176,10 +100,10 @@ export function NuevoProducto({ campos, producto, recursos }: NuevoProductoProps
 export const nuevoProducto = definirPlantilla<NuevoProductoCampos>({
   clave: "nuevo_producto",
   nombre: "Nuevo producto",
-  descripcion: "Fondo claro con la foto grande del producto, su nombre y precio (y el precio de socio si tiene).",
+  descripcion: "Crema con un degradé suave, la foto grande del producto, su nombre y precio (y el de socio si tiene).",
   tipo: "producto",
   campos: [
-    { clave: "etiqueta", etiqueta: "Etiqueta", max: 18, defecto: "Nuevo", placeholder: "Nuevo", ayuda: "Va arriba a la derecha. Vacía para no mostrarla." },
+    { clave: "etiqueta", etiqueta: "Etiqueta", max: 18, defecto: "Nuevo", placeholder: "Nuevo", ayuda: "Rótulo arriba a la derecha. Vacía para no mostrarla." },
     { clave: "pie", etiqueta: "Pie", max: 40, defecto: "clubseminario.com.uy/tienda", requerido: true },
   ],
   schema: z.object({
