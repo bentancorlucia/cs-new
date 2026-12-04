@@ -23,6 +23,10 @@
     {
       "path": "/api/cron/socios",
       "schedule": "5 6 * * *"
+    },
+    {
+      "path": "/api/cron/instagram",
+      "schedule": "*/10 * * * *"
     }
   ]
 }

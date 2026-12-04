@@ -51,3 +51,59 @@ El remitente que se configure en la pantalla tiene que ser la casilla de `SMTP_U
 ## WhatsApp
 
 El número de la tienda y sus mensajes predefinidos (`pedido_listo`, `consulta`) se guardan en `comunicaciones.config`. La tienda pública los lee con `public.whatsapp_tienda()`. Los botones arman enlaces `wa.me`: no se usa la API paga de WhatsApp Business.
+
+## Instagram
+
+Schema `comunicaciones` (migración `20261204043251_instagram.sql`, tests en `supabase/tests/instagram.test.sql`). Pantalla: `/comunicaciones/instagram`.
+
+### Login: Instagram API with Facebook Login for Business
+
+Meta ya no ofrece "Instagram Login" a apps nuevas. Usamos **Facebook Login for Business** con una **configuración** (`config_id`) creada en la app de Meta. La configuración define los permisos (por eso la URL de login no lleva `scope`) y el tipo de token: un **token de usuario de sistema de negocio**, que **no vence** (no hay renovación).
+
+1. **Conectar** (`GET /api/instagram/conectar`, solo secretaría y super_admin). Arma la URL del diálogo `https://www.facebook.com/dialog/oauth` con `client_id`, `config_id`, `redirect_uri`, `response_type=code`, `override_default_response_type=true`, `prompt=login` y un `state` firmado (`perfil.vence.nonce.firma`, con la firma HMAC de `lib/comunicaciones/baja.ts`). El nonce va además en una cookie httpOnly de 15 minutos.
+2. **Callback** (`GET /api/instagram/callback`):
+   - valida el `state`: firma, vencimiento, mismo perfil logueado y mismo nonce que la cookie;
+   - cambia el `code` por el token en `GET graph.facebook.com/v27.0/oauth/access_token` (`client_id`, `client_secret`, `redirect_uri`, `code`);
+   - valida el token con `/debug_token` (válido y de nuestra app) y guarda sus permisos (`scopes`);
+   - lista las cuentas con `GET /me/assigned_instagram_accounts`;
+   - trae `username`, `name` y `profile_picture_url` de cada cuenta;
+   - guarda cada cuenta con `conectar_ig_cuenta` (service_role). Si la cuenta ya existía, la actualiza y la vuelve a activar.
+   - El token queda en `ig_credenciales`, que solo lee service_role.
+   - Al final vuelve a la pantalla con un aviso (toast).
+3. **Desconectar** (server action, gestión): deja la cuenta inactiva y borra el token. El historial y las métricas quedan. Para quitarle el acceso del todo a la app, hay que sacarla también en las integraciones de negocio de Facebook.
+
+El cliente (`src/lib/comunicaciones/instagram.ts`) no conoce las tablas del club: recibe token e IDs por parámetro. Funciona así:
+- usa `graph.facebook.com` con la versión `v27.0`;
+- manda el token solo en el header `Authorization`. La excepción es `input_token` de `/debug_token`, que Meta exige en la URL;
+- traduce al español los errores de Meta.
+
+### Permisos de la configuración
+
+La configuración actual da `instagram_basic` e `instagram_manage_insights`: sirve para leer cuentas, posts y métricas. **Publicar** necesita una configuración con `instagram_content_publish`. Con esa configuración hay que volver a conectar la cuenta para que el token nuevo tenga el permiso. En la pantalla, cada cuenta muestra si puede publicar.
+
+### Cron `/api/cron/instagram` (cada 10 minutos, `CRON_SECRET`)
+
+- **Publicación.** Solo si `INSTAGRAM_PUBLICACION_HABILITADA=true` **y** el token de la cuenta tiene `instagram_content_publish`. Si falta alguna de las dos, no se llama a Meta y lo aprobado queda en espera. Por cada publicación:
+  - crea los contenedores (`POST /<IG_ID>/media` con `image_url` JPEG público, `caption`, `alt_text`; en un carrusel, primero los ítems con `is_carousel_item` y después `media_type=CAROUSEL` con `children`);
+  - espera a que el contenedor esté `FINISHED` (`GET /<container>?fields=status_code`), sin pasar de unos 50 s por corrida. Lo que siga `IN_PROGRESS` vuelve a la cola con sus contenedores y se retoma en la corrida siguiente;
+  - publica con `POST /<IG_ID>/media_publish` (`creation_id`) y guarda el permalink.
+
+  Los errores transitorios reintentan con espera de 1, 5, 15, 60 y 240 minutos, como los mails. Los permanentes, o 5 intentos agotados, marcan la publicación como fallida. Un contenedor vencido (24 h) o con error se vuelve a crear. Meta permite 50 publicaciones por API cada 24 h (`content_publishing_limit`); nuestro tope (`config.ig_limite_24h`) es más bajo.
+- **Sincronización diaria** desde las 06:30 de Montevideo. Corre para cada cuenta activa cuyo último sync es anterior a las 06:30 de hoy; si una corrida no llega, la siguiente sigue con las que faltan. Hace esto:
+  - actualiza `username`, nombre y foto (la URL de Meta vence);
+  - guarda en `ig_media` los últimos 50 posts (sin historias);
+  - para los posts de los últimos 30 días guarda en `ig_metricas_media` una foto con fecha de hoy. Cada post tiene sus totales acumulados: feed `views, reach, likes, comments, saved, shares, total_interactions, profile_visits, follows`; reels lo mismo sin `profile_visits` ni `follows`;
+  - guarda en `ig_metricas_cuenta` las métricas de **ayer** y de los dos días anteriores, porque Meta tarda hasta 48 h en completarlas. Se piden con `period=day`, `metric_type=total_value`: `reach, views, accounts_engaged, total_interactions, likes, comments, saves, shares, profile_links_taps`. `impressions` está deprecada y no se usa;
+  - toma `seguidores` de `followers_count` del perfil al momento del sync y lo guarda en la fila de ayer. `follower_count` ya no figura en las métricas vigentes;
+  - lo que Meta no informa queda en NULL, nunca en 0;
+  - si algo falla, el error queda en `ig_cuentas.ultimo_error` y se reintenta en el turno del día siguiente.
+
+### Variables de entorno (en Vercel, nunca en el repo)
+
+| Variable | Qué es |
+|---|---|
+| `META_APP_ID` | ID de la app de Meta (`client_id`) |
+| `META_APP_SECRET` | clave secreta de la app (solo servidor: canje del code y `/debug_token`) |
+| `META_LOGIN_CONFIG_ID` | ID de la configuración de Facebook Login for Business (`config_id`) |
+| `META_REDIRECT_URI` | `https://www.clubseminario.com.uy/api/instagram/callback`; tiene que coincidir con la URI válida de la app. Por defecto: `NEXT_PUBLIC_SITE_URL` + `/api/instagram/callback` |
+| `INSTAGRAM_PUBLICACION_HABILITADA` | `true` para publicar lo aprobado; cualquier otro valor lo deja en espera |
