@@ -64,7 +64,7 @@ export async function guardarSedeAction(input: unknown): Promise<Resultado<strin
     hora_cierre: v.hora_cierre,
     duracion_turno_min: v.duracion_turno_min,
     dias_habiles: v.dias_habiles,
-    plano: plano.plano as unknown as Json,
+    plano: plano.plano as unknown as NonNullable<Json>,
     orden: v.orden,
     activa: v.activa,
   };
@@ -113,7 +113,7 @@ export async function crearBloqueoAction(input: unknown): Promise<Resultado<{ ca
   return con(async (db) => {
     const { data, error: e } = await db.rpc("crear_bloqueo", {
       p_sede: v.sede,
-      p_cancha: v.cancha,
+      p_cancha: v.cancha ?? (null as unknown as string), // NULL: toda la sede
       p_inicio: instante(v.fechaDesde, v.desde),
       p_fin: instante(v.fechaHasta, v.hasta),
       p_tipo: v.tipo,
@@ -143,12 +143,12 @@ export async function crearBloqueoRecurrenteAction(input: unknown): Promise<Resu
   return con(async (db) => {
     const { data, error: e } = await db.rpc("crear_bloqueo_recurrente", {
       p_sede: v.sede,
-      p_cancha: v.cancha,
+      p_cancha: v.cancha ?? (null as unknown as string), // NULL: toda la sede
       p_dias: v.dias,
       p_hora_inicio: v.desde,
       p_hora_fin: v.hasta,
       p_desde: v.vigenciaDesde,
-      p_hasta: v.vigenciaHasta,
+      p_hasta: v.vigenciaHasta ?? (null as unknown as string), // NULL: sin fin
       p_tipo: v.tipo,
       p_motivo: v.motivo,
       p_cancelar_conflictos: v.cancelarConflictos,
