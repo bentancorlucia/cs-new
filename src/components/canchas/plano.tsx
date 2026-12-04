@@ -35,7 +35,7 @@ const ALTURA = { base: 0, hover: 7, elegida: 14 };
 const CANTO_PISO = 4;
 /** Subsuelo: cuánto más abajo se dibuja en 3D (vista "explotada", para que se vea entero),
  * su placa y su margen alrededor de lo que contiene; en 2D va debajo del plano, a HUECO. */
-const SUBSUELO = { prof: 270, placa: 4, margen: 10, tope: 30, hueco: 24 };
+const SUBSUELO = { prof: 440, placa: 4, margen: 10, tope: 30, hueco: 24 };
 
 const resorte = { type: "spring" as const, stiffness: 260, damping: 26 };
 const sinAnimar = { duration: 0 };
@@ -296,7 +296,8 @@ export function PlanoSede({
               transition={transicion}
             >
               <PlacaSubsuelo r={sub} up={up} u={u} tresD={tresD} reducido={reducido} />
-              <div className="pointer-events-auto" style={{ transformStyle: "preserve-3d" }}>
+              {/* preserve-3d hace de bloque contenedor: tiene que medir lo mismo que el piso. */}
+              <div className="absolute inset-0" style={{ transformStyle: "preserve-3d" }}>
                 {abajo.map((el, i) => dibujar(el, `b${i}`))}
               </div>
             </motion.div>
@@ -395,7 +396,7 @@ function Losa({ ref, el, w, h, u, up, cancha, estado, hora, tresD, reducido, tra
         onPointerLeave={() => onHover(false)}
         onFocus={() => onHover(true)}
         onBlur={() => onHover(false)}
-        className="group cursor-pointer outline-none"
+        className="group pointer-events-auto cursor-pointer outline-none"
         style={{ ...caja(el, w, h), transformStyle: "preserve-3d" }}
         initial={false}
         animate={{ z: tresD ? (altura + GROSOR) * u : 0, scale: !tresD && (elegida || encima) ? 1.025 : 1 }}
@@ -924,7 +925,7 @@ function PisoGimnasio() {
   );
 }
 
-const PARED = { alto: 13 };
+const PARED = { alto: 19 };
 
 /**
  * Paredes del fondo (las dos lejanas a quien mira, como una maqueta en
@@ -1033,9 +1034,12 @@ type Dibujo = (x: number, y: number) => React.ReactNode;
 
 /** Máquinas del gimnasio: racks con barra, bancos, cintas, mancuernero y colchonetas. */
 function Maquinas({ ancho, largo, up, uz, reducido, visible }: { ancho: number; largo: number; up: number; uz: number; reducido: boolean; visible: boolean }) {
-  // Posiciones pensadas para 180 × 120; se estiran con el gimnasio.
+  // Posiciones pensadas para 180 × 120; se estiran con el gimnasio. Las
+  // máquinas se dibujan TAM veces más grandes que en la realidad (maqueta):
+  // se pasa la unidad agrandada y la posición achicada en la misma proporción.
+  const TAM = 1.4;
   const [fx, fy] = [ancho / 180, largo / 120];
-  const c = { up, uz };
+  const c = { up: up * TAM, uz: uz * TAM };
 
   const rack: Dibujo = (x, y) => (
     <>
@@ -1070,7 +1074,7 @@ function Maquinas({ ancho, largo, up, uz, reducido, visible }: { ancho: number; 
     </>
   );
   const mancuernero: Dibujo = (x, y) => {
-    const largoRack = 56 * fy;
+    const largoRack = (56 * fy) / TAM;
     const n = Math.max(3, Math.floor(largoRack / 4.2));
     return (
       <>
@@ -1083,14 +1087,14 @@ function Maquinas({ ancho, largo, up, uz, reducido, visible }: { ancho: number; 
   };
 
   const piezas: { dibujo: Dibujo; x: number; y: number }[] = [
-    { dibujo: rack, x: 9, y: 30 },
-    { dibujo: rack, x: 9, y: 70 },
-    { dibujo: banco, x: 30, y: 28 },
-    { dibujo: banco, x: 30, y: 68 },
-    { dibujo: cinta, x: 98, y: 9 },
-    { dibujo: cinta, x: 111, y: 9 },
-    { dibujo: cinta, x: 124, y: 9 },
-    { dibujo: mancuernero, x: 166, y: 32 },
+    { dibujo: rack, x: 12, y: 28 },
+    { dibujo: rack, x: 12, y: 72 },
+    { dibujo: banco, x: 40, y: 26 },
+    { dibujo: banco, x: 40, y: 70 },
+    { dibujo: cinta, x: 92, y: 8 },
+    { dibujo: cinta, x: 108, y: 8 },
+    { dibujo: cinta, x: 124, y: 8 },
+    { dibujo: mancuernero, x: 164, y: 30 },
   ];
 
   return (
@@ -1112,7 +1116,7 @@ function Maquinas({ ancho, largo, up, uz, reducido, visible }: { ancho: number; 
           animate={{ scaleZ: visible ? 1 : 0.02 }}
           transition={reducido ? sinAnimar : { type: "spring", stiffness: 200, damping: 20, delay: visible ? 0.15 + i * 0.04 : 0 }}
         >
-          {p.dibujo(p.x * fx, p.y * fy)}
+          {p.dibujo((p.x * fx) / TAM, (p.y * fy) / TAM)}
         </motion.span>
       ))}
     </span>
@@ -1192,7 +1196,7 @@ function PlacaSubsuelo({ r, up, u, tresD, reducido }: { r: Rect; up: number; u: 
         }}
       />
       <span
-        className="absolute bottom-[3%] left-[2.5%] block font-heading uppercase tracking-editorial text-[#7d7466]"
+        className="absolute right-[2.5%] top-[3%] block font-heading uppercase tracking-editorial text-[#7d7466]"
         style={{ fontSize: "clamp(7px, 1.4cqw, 11px)" }}
       >
         Subsuelo

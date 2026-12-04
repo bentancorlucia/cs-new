@@ -11,10 +11,15 @@ Módulo del panel para reservar canchas del club. Rama `rediseno`, schema `canch
 - Las canchas no se dividen: una reserva ocupa la cancha entera.
 - El Colegio Seminario alquila horarios fijos: en esos horarios la cancha está bloqueada.
 - Los espacios reservables son de dos tipos (`canchas.tipo`): **cancha** o **gimnasio**. El
-  gimnasio del Gonzaga (planta baja, código `GIM`) **no es una cancha**: se reserva igual
-  (turnos, bloqueos, mínimo de 1 hora) pero no tiene deportes ni arcos/aros/red; piso de goma.
-  En el plano va debajo de G2 y G3 y se dibuja como una sala (colchonetas, zona de pesas y, en
-  3D, paredes al fondo). Migración `20261205020000_canchas_tipo_gimnasio`.
+  gimnasio del Gonzaga (código `GIM`) **no es una cancha**: se reserva igual (turnos, bloqueos,
+  mínimo de 1 hora) pero no tiene deportes ni arcos/aros/red; piso de goma. Está en el
+  **subsuelo**, debajo de G2 y G3, y se baja por una escalera detrás de G2, sobre la derecha.
+- El plano admite `"nivel": -1` (subsuelo: debajo de la planta, mismas x/y) y elementos
+  `"tipo": "escalera"` (hueco con escalones; con `texto` muestra el cartel "↓ texto"). En 3D el
+  subsuelo se dibuja más abajo ("explotado", con guías verticales) para que se vea entero; en
+  2D va debajo del plano. El gimnasio se dibuja como sala: paredes al fondo con puerta donde
+  llega la escalera, racks con barra, bancos, cintas, mancuernero y colchonetas.
+  Migraciones `20261205020000_canchas_tipo_gimnasio` y `20261205030000_canchas_subsuelo_escalera`.
 - Las canchas más anchas que largas dibujan arcos y aros en los costados.
 
 ## Horario
@@ -89,15 +94,16 @@ El plano es dato, no código. Unidades libres de un `viewBox` (el del Gonzaga es
 
 ```json
 {
-  "viewBox": "0 0 680 470",
+  "viewBox": "0 0 680 320",
   "elementos": [
     { "tipo": "zona", "x": 20, "y": 30, "w": 150, "h": 50, "texto": "Explanada" },
     { "tipo": "cancha", "codigo": "G4", "x": 20, "y": 88, "w": 150, "h": 190 },
     { "tipo": "cancha", "codigo": "G1", "x": 180, "y": 30, "w": 150, "h": 248 },
     { "tipo": "cancha", "codigo": "G2", "x": 340, "y": 88, "w": 150, "h": 210 },
     { "tipo": "cancha", "codigo": "G3", "x": 500, "y": 20, "w": 160, "h": 278 },
-    { "tipo": "etiqueta", "texto": "Planta baja · gimnasio", "x": 20, "y": 372, "w": 300, "h": 28 },
-    { "tipo": "cancha", "codigo": "GIM", "x": 340, "y": 316, "w": 320, "h": 144 }
+    { "tipo": "escalera", "x": 452, "y": 44, "w": 36, "h": 38, "texto": "Gimnasio" },
+    { "tipo": "escalera", "x": 452, "y": 44, "w": 36, "h": 38, "nivel": -1 },
+    { "tipo": "cancha", "codigo": "GIM", "x": 420, "y": 96, "w": 180, "h": 120, "nivel": -1 }
   ]
 }
 ```
