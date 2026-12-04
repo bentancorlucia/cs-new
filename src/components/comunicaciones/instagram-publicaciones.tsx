@@ -285,13 +285,15 @@ export function InstagramPublicaciones({
                     Armar ahora
                   </Boton>
                 )}
-                <Link
-                  href="/comunicaciones/configuracion#instagram"
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-bordo-800 transition-colors hover:bg-bordo-50"
-                >
-                  <Settings className="size-3.5" />
-                  Configurar
-                </Link>
+                {puedePublicar && (
+                  <Link
+                    href="/comunicaciones/configuracion#instagram"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-bordo-800 transition-colors hover:bg-bordo-50"
+                  >
+                    <Settings className="size-3.5" />
+                    Configurar
+                  </Link>
+                )}
               </div>
             </motion.div>
           )}
@@ -530,8 +532,10 @@ export function InstagramPublicaciones({
         mensajeOk="Volvió a la cola"
         ejecutar={() => (reintentar ? reintentarPublicacion(reintentar.id) : null)}
         alTerminar={() => {
+          // Vuelve con la fecha que tenía: si todavía no llegó, queda programada.
+          const futura = reintentar?.programada_para && Date.parse(reintentar.programada_para) > Date.now();
           setReintentar(null);
-          setGrupo("en_espera");
+          setGrupo(futura ? "programadas" : "en_espera");
         }}
       />
     </div>

@@ -126,7 +126,7 @@ La ve quien tiene `puede_ver` (super_admin, secretaría, tesorero, tienda). Cone
 
 ### Publicaciones `/comunicaciones/instagram/publicaciones`
 
-Migración `20261204150000_instagram_publicaciones.sql`. Es una subpestaña de Instagram (Métricas | Publicaciones) con selector de cuenta si hay más de una. Lee todo de la base.
+Migración `20261204200116_instagram_publicaciones.sql`. Es una subpestaña de Instagram (Métricas | Publicaciones) con selector de cuenta si hay más de una. Lee todo de la base.
 
 - **Grupos**: borradores, programadas (aprobadas con fecha futura), en espera, publicadas, fallidas y canceladas. "En espera" no es un estado de la base: es una aprobada cuya hora ya llegó y que el cron todavía no publicó (o `publicando`). Si la publicación está deshabilitada, el badge dice "En espera"; si está habilitada, "En cola" (sale en la próxima corrida).
 - **Vista previa tipo feed** (`instagram-feed.tsx`): imagen 4:5, carrusel con flechas y puntos, caption recortado con "más".

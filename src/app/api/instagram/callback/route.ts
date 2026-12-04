@@ -52,13 +52,7 @@ export async function GET(request: NextRequest) {
 
     const info = await depurarToken({ appId: meta.appId, appSecret: meta.appSecret, token: accessToken });
     if (!info.valido || info.appId !== meta.appId) return volver("token");
-    // TEMPORAL (diagnóstico de permisos): solo nombres de permisos, nunca el token.
-    console.info("[instagram] callback scopes:", info.tipo, JSON.stringify(info.permisos));
-    const faltan = PERMISOS_REQUERIDOS.filter((p) => !info.permisos.includes(p));
-    if (faltan.length > 0) {
-      console.error("[instagram] callback: faltan permisos", JSON.stringify(faltan));
-      return volver("sin_permisos");
-    }
+    if (PERMISOS_REQUERIDOS.some((p) => !info.permisos.includes(p))) return volver("sin_permisos");
 
     const asignadas = await cuentasAsignadas(accessToken);
     if (asignadas.length === 0) return volver("sin_cuentas");
