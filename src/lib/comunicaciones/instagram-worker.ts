@@ -311,6 +311,31 @@ async function sincronizarPendientes(
   return resumen;
 }
 
+/**
+ * La misma sincronización diaria, para una cuenta y ya (botón "Sincronizar
+ * ahora": en los previews de Vercel los crons no corren). Quien llama
+ * controla el rol. Deja ultimo_sync_at y ultimo_error como el cron.
+ */
+export async function sincronizarCuentaAhora(cuentaId: string) {
+  const db = createComunicacionesAdminClient();
+  const { data: cuenta, error } = await db
+    .from("ig_cuentas")
+    .select("id, ig_user_id, activa")
+    .eq("id", cuentaId)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!cuenta) throw new Error("La cuenta de Instagram no existe");
+  if (!cuenta.activa) throw new Error("La cuenta está desconectada: volvé a conectarla para sincronizar");
+  const { data: cred, error: errorCred } = await db
+    .from("ig_credenciales")
+    .select("access_token")
+    .eq("cuenta_id", cuentaId)
+    .maybeSingle();
+  if (errorCred) throw new Error(errorCred.message);
+  if (!cred) throw new Error("La cuenta no tiene acceso guardado: volvé a conectarla");
+  return sincronizarCuenta(db, { id: cuenta.id, igUserId: cuenta.ig_user_id }, cred.access_token);
+}
+
 async function sincronizarCuenta(db: ComunicacionesAdminClient, cuenta: { id: string; igUserId: string }, token: string) {
   const r = { posts: 0, metricasPosts: 0, diasCuenta: 0, error: null as string | null };
   const ahora = new Date();

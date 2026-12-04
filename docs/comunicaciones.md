@@ -107,3 +107,28 @@ La configuración actual da `instagram_basic` e `instagram_manage_insights`: sir
 | `META_LOGIN_CONFIG_ID` | ID de la configuración de Facebook Login for Business (`config_id`) |
 | `META_REDIRECT_URI` | `https://www.clubseminario.com.uy/api/instagram/callback`; tiene que coincidir con la URI válida de la app. Por defecto: `NEXT_PUBLIC_SITE_URL` + `/api/instagram/callback` |
 | `INSTAGRAM_PUBLICACION_HABILITADA` | `true` para publicar lo aprobado; cualquier otro valor lo deja en espera |
+
+El `state` del login se firma con `COMUNICACIONES_SECRET` (o `CRON_SECRET` si falta): tiene que estar cargada en el entorno donde se conecta. En un preview de Vercel, `META_REDIRECT_URI` tiene que ser la URL del preview (`https://<preview>/api/instagram/callback`) y estar también entre las URI de redirección válidas de la app de Meta.
+
+### Pantalla `/comunicaciones/instagram`
+
+La ve quien tiene `puede_ver` (super_admin, secretaría, tesorero, tienda). Conectar, desconectar y "Sincronizar ahora" son solo de secretaría y super_admin. La página lee todo de la base: nunca llama a Meta.
+
+- Selector de cuenta (si hay más de una) y encabezado con foto, @usuario, último sync, permisos ("Solo métricas" o "Métricas + publicación"), aviso amarillo si el último sync falló y, si `INSTAGRAM_PUBLICACION_HABILITADA` no es `true`, "Publicación deshabilitada".
+- Períodos: últimos 7 días, últimos 28 días (por defecto) o mes anterior. Terminan ayer. Cada métrica dice su período y hay una nota de que los últimos 2 días pueden estar incompletos.
+- KPIs: seguidores al cierre del período y su variación; **alcance diario promedio** (promedio de los días con dato: el alcance no se puede sumar entre días); visualizaciones e interacciones (suma). Cada uno dice "con dato en X de Y días".
+- Gráfico diario de alcance e interacciones. Un día sin dato queda como hueco, no como 0.
+- Posts del período con sus totales acumulados a la última sincronización ("Totales al <fecha>"). Un post de más de 30 días muestra la fecha de su última foto.
+- Un dato que falta se muestra "sin dato", nunca 0 (con menos de 100 seguidores Meta no devuelve algunas métricas).
+
+**Sincronizar ahora** (server action `sincronizarInstagramAhora`): corre en el servidor la misma sincronización diaria del cron, solo para la cuenta seleccionada (`sincronizarCuentaAhora` en `instagram-worker.ts`). No pasa por la ruta del cron ni usa `CRON_SECRET`. Actualiza `ultimo_sync_at` y `ultimo_error` y muestra el resultado en un toast. Hace falta en los previews de Vercel, donde los crons no corren.
+
+### Datos de demo (solo base local)
+
+`supabase/seed-instagram-demo.sql` crea la cuenta `@clubseminario.demo` con 60 días de métricas y 14 posts, con algunos datos en NULL para ver los "sin dato". **No es una migración** y no se corre en rediseño ni en producción (se niega a correr si la base tiene cuentas reales conectadas).
+
+```bash
+psql postgresql://postgres:postgres@127.0.0.1:54322/postgres -f supabase/seed-instagram-demo.sql
+```
+
+Para sacarla: `DELETE FROM comunicaciones.ig_cuentas WHERE id = '00000000-0000-4000-8000-000000000a01';`
